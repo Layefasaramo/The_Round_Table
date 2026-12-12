@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://tm3fvh4ep8bv"]
+
+[ext_resource type="Script" uid="uid://btm1r5frda754" path="res://Sketch.gd" id="1_yj0my"]
+
+[node name="Sketch" type="Control" unique_id=143553404]
+layout_mode = 3
+anchors_preset = 0
+script = ExtResource("1_yj0my")
