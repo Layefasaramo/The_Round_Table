@@ -30,6 +30,7 @@ var players_count_label: Label
 var question_badge_label: Label
 var question_label: Label
 var status_label: Label
+var leader_label: Label
 
 var topic_picker_box: HBoxContainer
 var option_buttons: Array[Button] = []
@@ -38,6 +39,9 @@ var lobby_btn: Button
 
 var left_scores_vbox: VBoxContainer
 var right_scores_vbox: VBoxContainer
+var results_overlay: PanelContainer
+var results_list: VBoxContainer
+var results_winner_label: Label
 
 var _current_topic := "Pop Culture"
 var _locked_choice := -1
@@ -173,6 +177,14 @@ func _build_ui() -> void:
 	players_count_label.add_theme_color_override("font_color", COL_INK)
 	p_pill.add_child(players_count_label)
 
+	leader_label = Label.new()
+	leader_label.text = "Leader: --"
+	leader_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	leader_label.add_theme_font_size_override("font_size", 12)
+	leader_label.add_theme_color_override("font_color", COL_CREAM_CARD)
+	_set_rect_anchors(leader_label, 0.30, 0.18, 0.70, 0.215)
+	stage.add_child(leader_label)
+
 	# Center Question Card
 	var q_card := PanelContainer.new()
 	q_card.add_theme_stylebox_override("panel", _make_box(COL_CREAM_CARD, 18, COL_WOOD_DARK, 3, 16, 10))
@@ -189,6 +201,7 @@ func _build_ui() -> void:
 	question_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	question_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	question_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	question_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	question_label.add_theme_font_size_override("font_size", 15)
 	question_label.add_theme_color_override("font_color", COL_INK)
 	q_vbox.add_child(question_label)
@@ -292,6 +305,46 @@ func _build_ui() -> void:
 	_set_rect_anchors(status_label, 0.14, 0.95, 0.86, 0.99)
 	root.add_child(status_label)
 
+	_build_results_overlay()
+
+func _build_results_overlay() -> void:
+	results_overlay = PanelContainer.new()
+	results_overlay.visible = false
+	results_overlay.add_theme_stylebox_override("panel", _make_box(Color(0.16, 0.09, 0.04, 0.97), 16, COL_GOLD, 2, 18, 14))
+	_set_rect_anchors(results_overlay, 0.16, 0.12, 0.84, 0.88)
+	add_child(results_overlay)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	results_overlay.add_child(vb)
+
+	var title := Label.new()
+	title.text = "Trivia Results"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", COL_GOLD)
+	vb.add_child(title)
+
+	results_winner_label = Label.new()
+	results_winner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	results_winner_label.add_theme_font_size_override("font_size", 16)
+	results_winner_label.add_theme_color_override("font_color", COL_CREAM_CARD)
+	vb.add_child(results_winner_label)
+
+	results_list = VBoxContainer.new()
+	results_list.add_theme_constant_override("separation", 6)
+	results_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(results_list)
+
+	var back_btn := Button.new()
+	back_btn.text = "Back to Lobby"
+	back_btn.custom_minimum_size = Vector2(0, 36)
+	back_btn.add_theme_stylebox_override("normal", _make_box(COL_CORAL, 8, COL_WOOD_DARK, 1, 12, 6))
+	back_btn.add_theme_stylebox_override("hover", _make_box(COL_CORAL.lightened(0.08), 8, COL_WOOD_DARK, 2, 12, 6))
+	back_btn.add_theme_color_override("font_color", Color.WHITE)
+	back_btn.pressed.connect(func(): back_to_lobby_pressed.emit())
+	vb.add_child(back_btn)
+
 func _apply_option_style(btn: Button, bg: Color, fg: Color) -> void:
 	btn.add_theme_stylebox_override("normal", _make_box(bg, 14, COL_WOOD_DARK, 2, 12, 8))
 	btn.add_theme_stylebox_override("hover", _make_box(bg.lightened(0.08), 14, COL_WOOD_DARK, 2, 12, 8))
@@ -332,6 +385,7 @@ func _make_score_card(player_name: String, score: int, token_color: Color, is_ho
 
 	var name_lbl := Label.new()
 	name_lbl.text = clean if not clean.is_empty() else "Player"
+	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_lbl.add_theme_font_size_override("font_size", 13)
 	name_lbl.add_theme_color_override("font_color", COL_INK)
@@ -359,6 +413,7 @@ func set_status(message: String) -> void:
 	status_label.text = message
 
 func show_topic_picker() -> void:
+	results_overlay.visible = false
 	topic_picker_box.visible = true
 	question_badge_label.text = "PICK TOPIC"
 	question_label.text = "Choose a topic to kick off the round."
@@ -367,6 +422,7 @@ func show_topic_picker() -> void:
 
 func show_question(q_text: String, options: Array, q_num: int, total_q: int, _is_host: bool = false) -> void:
 	_locked_choice = -1
+	results_overlay.visible = false
 	topic_picker_box.visible = false
 	question_badge_label.text = "Q %d / %d" % [q_num, total_q]
 	question_label.text = q_text
@@ -404,12 +460,17 @@ func update_scoreboard(players: Dictionary) -> void:
 
 	var palette := [COL_CORAL, COL_VIOLET, COL_TEAL, COL_GOLD]
 	var idx := 0
+	var leader_name := "--"
+	var leader_score := -1
 
 	for id in players:
 		var pid := int(id)
 		var p: Dictionary = players[id]
 		var p_name := str(p.get("name", "Player"))
 		var pts := int(p.get("score", 0))
+		if pts > leader_score:
+			leader_score = pts
+			leader_name = p_name
 		var col: Color = palette[idx % palette.size()]
 		var card := _make_score_card(p_name, pts, col, pid == 1)
 
@@ -418,11 +479,65 @@ func update_scoreboard(players: Dictionary) -> void:
 		else:
 			right_scores_vbox.add_child(card)
 		idx += 1
+	leader_label.text = "Leader: %s  •  %d pts" % [leader_name, maxi(0, leader_score)]
 
-func show_results(summary: String) -> void:
+func show_answer_feedback(choice_idx: int, correct_idx: int, was_correct: bool, player_name: String, awarded_pts: int) -> void:
+	for i in range(option_buttons.size()):
+		var btn := option_buttons[i]
+		if not btn.visible:
+			continue
+		if i == correct_idx:
+			_apply_option_style(btn, COL_GREEN, Color.WHITE)
+		elif i == choice_idx and not was_correct:
+			_apply_option_style(btn, COL_CORAL, Color.WHITE)
+		else:
+			_apply_option_style(btn, COL_CREAM, COL_MUTED)
+	if was_correct:
+		status_label.text = "%s got it right! +%d points" % [player_name, awarded_pts]
+	else:
+		status_label.text = "%s missed it. The highlighted answer is correct." % player_name
+
+func show_correct_answer(correct_idx: int) -> void:
+	for i in range(option_buttons.size()):
+		var btn := option_buttons[i]
+		if not btn.visible:
+			continue
+		if i == correct_idx:
+			_apply_option_style(btn, COL_GREEN, Color.WHITE)
+		else:
+			_apply_option_style(btn, COL_CREAM, COL_MUTED)
+	status_label.text = "Question complete. Correct answer highlighted."
+
+func show_results(summary: String, players: Dictionary = {}) -> void:
 	topic_picker_box.visible = false
 	next_btn.visible = false
 	question_badge_label.text = "FINAL"
 	question_label.text = summary
 	for btn in option_buttons:
 		btn.visible = false
+	for child in results_list.get_children():
+		child.queue_free()
+
+	var standings: Array[Dictionary] = []
+	for pid in players:
+		var p: Dictionary = players[pid]
+		standings.append({
+			"name": str(p.get("name", "Player")),
+			"trivia": int(p.get("trivia_score", 0)),
+			"total": int(p.get("score", 0))
+		})
+	standings.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["trivia"]) > int(b["trivia"])
+	)
+
+	if standings.is_empty():
+		results_winner_label.text = "No scores recorded."
+	else:
+		results_winner_label.text = "Trivia Champion: %s (%d pts)" % [standings[0]["name"], standings[0]["trivia"]]
+	for i in range(standings.size()):
+		var row := Label.new()
+		row.text = "#%d  %s   Trivia: %d pts   Total: %d pts" % [i + 1, standings[i]["name"], standings[i]["trivia"], standings[i]["total"]]
+		row.add_theme_font_size_override("font_size", 15)
+		row.add_theme_color_override("font_color", COL_CREAM_CARD)
+		results_list.add_child(row)
+	results_overlay.visible = true

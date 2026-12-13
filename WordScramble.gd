@@ -559,10 +559,12 @@ func _on_back_to_lobby() -> void:
 	if bool(Network.is_active_host()):
 		_rpc_return_all_to_lobby.rpc()
 	elif ResourceLoader.exists(LOBBY_SCENE_PATH):
+		Network.reset_network(true)
 		get_tree().change_scene_to_file(LOBBY_SCENE_PATH)
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_return_all_to_lobby() -> void:
+	Network.reset_network(true)
 	if ResourceLoader.exists(LOBBY_SCENE_PATH):
 		get_tree().change_scene_to_file(LOBBY_SCENE_PATH)
 

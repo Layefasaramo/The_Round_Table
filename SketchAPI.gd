@@ -22,63 +22,23 @@ func _ready() -> void:
 	_http.request_completed.connect(_on_request_completed)
 
 func _load_credentials() -> void:
-	var env_map := _parse_key_value_file("res://key.cfg")
+	var cfg_account := ""
+	var cfg_token := ""
+
+	var cfg := ConfigFile.new()
+	if cfg.load("res://key.cfg") == OK:
+		cfg_account = str(cfg.get_value("cloudflare", "account_id", cfg.get_value("default", "CF_ACCOUNT_ID", "")))
+		cfg_token = str(cfg.get_value("cloudflare", "api_token", cfg.get_value("cloudflare", "ai_token", cfg.get_value("default", "CF_AI_TOKEN", ""))))
 
 	_cf_account_id = _first_non_empty([
-		OS.get_environment("CF_ACCOUNT_ID"),
-		str(env_map.get("CF_ACCOUNT_ID", "")),
-		str(env_map.get("account_id", ""))
+		cfg_account,
+		OS.get_environment("CF_ACCOUNT_ID")
 	])
 	_cf_api_token = _first_non_empty([
+		cfg_token,
 		OS.get_environment("CF_AI_TOKEN"),
-		OS.get_environment("CF_API_TOKEN"),
-		str(env_map.get("CF_AI_TOKEN", "")),
-		str(env_map.get("CF_API_TOKEN", "")),
-		str(env_map.get("api_token", ""))
+		OS.get_environment("CF_API_TOKEN")
 	])
-
-	for cfg_path in ["res://key.cfg", "res://secrets.cfg"]:
-		if (_cf_account_id.is_empty() or _cf_api_token.is_empty()) and FileAccess.file_exists(cfg_path):
-			var cfg := ConfigFile.new()
-			if cfg.load(cfg_path) == OK:
-				if _cf_account_id.is_empty():
-					_cf_account_id = _first_non_empty([
-						str(cfg.get_value("cloudflare", "account_id", "")),
-						str(cfg.get_value("cloudflare", "CF_ACCOUNT_ID", ""))
-					])
-				if _cf_api_token.is_empty():
-					_cf_api_token = _first_non_empty([
-						str(cfg.get_value("cloudflare", "api_token", "")),
-						str(cfg.get_value("cloudflare", "CF_AI_TOKEN", "")),
-						str(cfg.get_value("cloudflare", "CF_API_TOKEN", ""))
-					])
-
-func _parse_key_value_file(res_path: String) -> Dictionary:
-	var result := {}
-	if not FileAccess.file_exists(res_path):
-		return result
-
-	var file := FileAccess.open(res_path, FileAccess.READ)
-	if file == null:
-		return result
-
-	while not file.eof_reached():
-		var line := file.get_line().strip_edges()
-		if line.is_empty() or line.begins_with("#") or line.begins_with("["):
-			continue
-		if line.begins_with("export "):
-			line = line.substr(7).strip_edges()
-		var eq_idx := line.find("=")
-		if eq_idx <= 0:
-			continue
-		var key := line.substr(0, eq_idx).strip_edges()
-		var val := line.substr(eq_idx + 1).strip_edges()
-		if val.length() >= 2 and ((val.begins_with("\"") and val.ends_with("\"")) or (val.begins_with("'") and val.ends_with("'"))):
-			val = val.substr(1, val.length() - 2)
-		result[key] = val
-
-	file.close()
-	return result
 
 func _first_non_empty(candidates: Array[String]) -> String:
 	for c in candidates:

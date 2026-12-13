@@ -88,7 +88,7 @@ func _on_toggle_high_scores() -> void:
 	if score_modal.visible:
 		score_modal.visible = false
 	else:
-		score_modal.refresh_scores(Network.players, bool(Network.is_active_host()))
+		score_modal.refresh_scores(Network.get_lobby_scores(), bool(Network.is_active_host()))
 		score_modal.visible = true
 
 func _on_reset_scores_requested() -> void:
@@ -98,7 +98,7 @@ func _on_reset_scores_requested() -> void:
 		elif Network.has_method("request_reset_scores_rpc"):
 			Network.request_reset_scores_rpc.rpc_id(1)
 	if score_modal != null:
-		score_modal.refresh_scores(Network.players, bool(Network.is_active_host()))
+		score_modal.refresh_scores(Network.get_lobby_scores(), bool(Network.is_active_host()))
 
 func _sync_ui_role_state() -> void:
 	var hosting: bool = Network.is_active_host()
@@ -167,7 +167,7 @@ func sync_selected_game(game_id: String) -> void:
 func _refresh_players() -> void:
 	ui.update_players(Network.players, 1)
 	if score_modal != null and score_modal.visible:
-		score_modal.refresh_scores(Network.players, bool(Network.is_active_host()))
+		score_modal.refresh_scores(Network.get_lobby_scores(), bool(Network.is_active_host()))
 
 func _on_start_game_requested(game_id: String) -> void:
 	if not bool(Network.is_active_host()):

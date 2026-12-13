@@ -31,6 +31,8 @@ func _ready() -> void:
 	api.name = "TriviaQuestionAPI"
 	add_child(api)
 	api.questions_loaded.connect(_on_questions_loaded)
+	if Network.has_signal("players_updated") and not Network.players_updated.is_connected(_on_players_updated):
+		Network.players_updated.connect(_on_players_updated)
 
 	ui.start_round_pressed.connect(_on_start_round_pressed)
 	ui.answer_selected.connect(_on_answer_selected)
@@ -136,10 +138,15 @@ func _on_answer_selected(choice_idx: int) -> void:
 		submit_answer.rpc_id(1, current_index, choice_idx)
 
 func _get_active_peer_count() -> int:
-	var connected_count := 1 + multiplayer.get_peers().size()
-	if Network.players.size() > 0:
-		return max(connected_count, Network.players.size())
-	return max(1, connected_count)
+	return maxi(1, 1 + multiplayer.get_peers().size())
+
+func _on_players_updated() -> void:
+	if not multiplayer.is_server() or next_enabled_this_round or not questions_ready:
+		return
+	var expected_count := _get_active_peer_count()
+	if answered_this_round.size() >= expected_count:
+		next_enabled_this_round = true
+		enable_host_next.rpc()
 
 func _find_player_key(sender_id: int) -> Variant:
 	if Network.players.has(sender_id):
@@ -162,26 +169,37 @@ func submit_answer(q_idx: int, choice_idx: int) -> void:
 	_handle_submit_answer(sender_id, q_idx, choice_idx)
 
 func _handle_submit_answer(sender_id: int, q_idx: int, choice_idx: int) -> void:
-	if q_idx != current_index or current_index >= questions.size():
+	if q_idx != current_index or q_idx < 0 or q_idx >= questions.size():
 		return
 	if answered_this_round.has(sender_id):
+		return
+	var player_key: Variant = _find_player_key(sender_id)
+	if player_key == null:
+		return
+	var options: Array = questions[q_idx].get("options", [])
+	if choice_idx < 0 or choice_idx >= options.size():
 		return
 	answered_this_round[sender_id] = true
 
 	var correct_idx: int = int(questions[q_idx]["answer"])
-	var player_key = _find_player_key(sender_id)
-	if choice_idx == correct_idx and player_key != null:
-		var entry: Dictionary = Network.players[player_key]
-		entry["score"] = int(entry.get("score", 0)) + 100
-		Network.players[player_key] = entry
-
-	sync_scores.rpc(Network.players)
+	var was_correct: bool = choice_idx == correct_idx
+	var awarded_pts: int = 0
+	if was_correct:
+		Network.award_game_points(player_key, "trivia", 100)
+		awarded_pts = 100
+	var player_entry: Dictionary = Network.players[player_key]
+	var feedback_name := str(player_entry.get("name", "Player"))
+	if sender_id == 1:
+		ui.show_answer_feedback(choice_idx, correct_idx, was_correct, feedback_name, awarded_pts)
+	else:
+		reveal_answer.rpc_id(sender_id, choice_idx, correct_idx, was_correct, feedback_name, awarded_pts)
 
 	var expected_count := _get_active_peer_count()
 	update_host_progress.rpc(answered_this_round.size(), expected_count)
 
 	if not next_enabled_this_round and answered_this_round.size() >= expected_count:
 		next_enabled_this_round = true
+		question_complete.rpc(correct_idx)
 		enable_host_next.rpc()
 
 @rpc("authority", "call_local", "reliable")
@@ -207,6 +225,14 @@ func _on_next_pressed() -> void:
 	_send_question(current_index + 1)
 
 @rpc("authority", "call_local", "reliable")
+func reveal_answer(choice_idx: int, correct_idx: int, was_correct: bool, player_name: String, awarded_pts: int) -> void:
+	ui.show_answer_feedback(choice_idx, correct_idx, was_correct, player_name, awarded_pts)
+
+@rpc("authority", "call_local", "reliable")
+func question_complete(correct_idx: int) -> void:
+	ui.show_correct_answer(correct_idx)
+
+@rpc("authority", "call_local", "reliable")
 func sync_scores(updated_players: Dictionary) -> void:
 	Network.players = updated_players
 	ui.update_scoreboard(Network.players)
@@ -221,16 +247,16 @@ func _get_score_summary() -> String:
 
 @rpc("authority", "call_local", "reliable")
 func show_results(summary: String) -> void:
-	ui.show_results(summary)
+	ui.show_results(summary, Network.players)
 
 func _on_back_to_lobby_pressed() -> void:
 	if Network.is_active_host():
 		return_to_lobby.rpc()
 	else:
-		Network.reset_network()
+		Network.reset_network(true)
 		get_tree().change_scene_to_file(LOBBY_SCENE_PATH)
 
 @rpc("authority", "call_local", "reliable")
 func return_to_lobby() -> void:
-	Network.reset_network()
+	Network.reset_network(true)
 	get_tree().change_scene_to_file(LOBBY_SCENE_PATH)

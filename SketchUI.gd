@@ -4,6 +4,7 @@ class_name SketchUI
 signal generate_sketch_requested(prompt_text: String, duration_sec: int)
 signal reveal_scores_requested()
 signal next_round_requested()
+signal finish_game_requested()
 signal vote_cast(target_peer_id: int)
 signal return_lobby_requested()
 
@@ -50,6 +51,9 @@ var right_scores_vbox: VBoxContainer
 
 var reveal_overlay: PanelContainer
 var reveal_grid: HBoxContainer
+var game_over_overlay: PanelContainer
+var game_over_list: VBoxContainer
+var game_over_winner_label: Label
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -304,6 +308,45 @@ func _build_ui() -> void:
 	rev_next_btn.pressed.connect(func(): next_round_requested.emit())
 	rev_close_row.add_child(rev_next_btn)
 
+	var finish_btn := _make_pill_button("Finish Game", COL_GOLD, COL_INK, 14)
+	finish_btn.pressed.connect(func(): finish_game_requested.emit())
+	rev_close_row.add_child(finish_btn)
+
+	_build_game_over_overlay()
+
+func _build_game_over_overlay() -> void:
+	game_over_overlay = PanelContainer.new()
+	game_over_overlay.visible = false
+	game_over_overlay.add_theme_stylebox_override("panel", _make_box(Color(0.16, 0.09, 0.04, 0.97), 16, COL_GOLD, 2, 18, 14))
+	_set_rect_anchors(game_over_overlay, 0.16, 0.12, 0.84, 0.88)
+	add_child(game_over_overlay)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	game_over_overlay.add_child(vb)
+
+	var title := Label.new()
+	title.text = "Sketch Results"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", COL_GOLD)
+	vb.add_child(title)
+
+	game_over_winner_label = Label.new()
+	game_over_winner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	game_over_winner_label.add_theme_font_size_override("font_size", 16)
+	game_over_winner_label.add_theme_color_override("font_color", COL_CREAM_CARD)
+	vb.add_child(game_over_winner_label)
+
+	game_over_list = VBoxContainer.new()
+	game_over_list.add_theme_constant_override("separation", 6)
+	game_over_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(game_over_list)
+
+	var back_btn := _make_pill_button("Back to Lobby", COL_CORAL, Color.WHITE, 14)
+	back_btn.pressed.connect(func(): return_lobby_requested.emit())
+	vb.add_child(back_btn)
+
 func _style_line_edit(le: LineEdit, placeholder_text: String = "") -> void:
 	if placeholder_text != "":
 		le.placeholder_text = placeholder_text
@@ -415,6 +458,7 @@ func _make_player_badge(pname: String, pscore: int, is_host_slot: bool) -> Panel
 	return panel
 
 func show_reveal(entries: Array, my_peer_id: int) -> void:
+	game_over_overlay.visible = false
 	for c in reveal_grid.get_children():
 		c.queue_free()
 
@@ -479,6 +523,35 @@ func show_reveal(entries: Array, my_peer_id: int) -> void:
 
 func hide_reveal() -> void:
 	reveal_overlay.visible = false
+
+func show_game_over(players: Dictionary) -> void:
+	reveal_overlay.visible = false
+	for child in game_over_list.get_children():
+		child.queue_free()
+
+	var standings: Array[Dictionary] = []
+	for pid in players:
+		var p: Dictionary = players[pid]
+		standings.append({
+			"name": str(p.get("name", "Player")),
+			"sketch": int(p.get("sketch_score", 0)),
+			"total": int(p.get("score", 0))
+		})
+	standings.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["sketch"]) > int(b["sketch"])
+	)
+
+	if standings.is_empty():
+		game_over_winner_label.text = "No scores recorded."
+	else:
+		game_over_winner_label.text = "Sketch Champion: %s (%d pts)" % [standings[0]["name"], standings[0]["sketch"]]
+	for i in range(standings.size()):
+		var row := Label.new()
+		row.text = "#%d  %s   Sketch: %d pts   Total: %d pts" % [i + 1, standings[i]["name"], standings[i]["sketch"], standings[i]["total"]]
+		row.add_theme_font_size_override("font_size", 15)
+		row.add_theme_color_override("font_color", COL_CREAM_CARD)
+		game_over_list.add_child(row)
+	game_over_overlay.visible = true
 
 func _make_pill_button(txt: String, bg_col: Color, fg_col: Color, f_size: int) -> Button:
 	var btn := Button.new()

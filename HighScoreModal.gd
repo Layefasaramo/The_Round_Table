@@ -103,7 +103,7 @@ func refresh_scores(players: Dictionary, is_host: bool) -> void:
 
 	if list.is_empty():
 		var empty_lbl := Label.new()
-		empty_lbl.text = "No players in roster yet."
+		empty_lbl.text = "Host or join a table to load scores."
 		empty_lbl.add_theme_color_override("font_color", COL_CREAM_CARD)
 		_standings_vbox.add_child(empty_lbl)
 		return

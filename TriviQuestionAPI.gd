@@ -7,6 +7,9 @@ const TRIVIA_API_BASE := "https://the-trivia-api.com/v2/questions?limit=15&diffi
 
 const TOPIC_QUERY_MAP := {
 	"pop culture": "&categories=film_and_tv,music,society_and_culture",
+	"science": "&categories=science",
+	"history": "&categories=history",
+	"sports": "&categories=sport_and_leisure",
 	"food & drinks": "&categories=food_and_drink",
 	"music": "&categories=music",
 	"movies & tv": "&categories=film_and_tv",
@@ -34,7 +37,7 @@ func fetch_questions(topic: String, amount: int = 10) -> void:
 	if TOPIC_QUERY_MAP.has(lower):
 		url += str(TOPIC_QUERY_MAP[lower])
 	elif not clean_topic.is_empty() and lower != "pop culture":
-		url += "&tags=" + lower.uri_encode()
+		url += "&categories=general_knowledge"
 
 	var err := http_request.request(url)
 	if err != OK:

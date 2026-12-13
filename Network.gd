@@ -8,6 +8,7 @@ const MAX_CLIENTS := 7
 
 var peer: ENetMultiplayerPeer = null
 var players := {} # peer_id (int) -> { "name": String, "score": int, "trivia_score": int, "sketch_score": int, "word_score": int }
+var session_scores: Dictionary = {}
 var selected_game_scene := "res://Trivia.tscn"
 var local_player_name := "Player"
 
@@ -27,9 +28,27 @@ func is_active_host() -> bool:
 func is_active_client() -> bool:
 	return peer != null and multiplayer.multiplayer_peer == peer and not multiplayer.is_server()
 
+func get_lobby_scores() -> Dictionary:
+	if not players.is_empty():
+		return players
+	return session_scores
+
+func _saved_player_entry(player_name: String) -> Dictionary:
+	var clean_name := player_name.strip_edges().to_lower()
+	for entry_var in session_scores.values():
+		if typeof(entry_var) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = entry_var
+		if str(entry.get("name", "")).strip_edges().to_lower() == clean_name:
+			return entry.duplicate(true)
+	return {}
+
 func normalize_player_entry(entry: Dictionary, fallback_name: String = "Player") -> Dictionary:
 	var out: Dictionary = entry.duplicate(true)
-	out["name"] = str(out.get("name", fallback_name))
+	var clean_name := str(out.get("name", fallback_name)).strip_edges()
+	if clean_name.is_empty():
+		clean_name = fallback_name
+	out["name"] = clean_name.left(24)
 	out["trivia_score"] = int(out.get("trivia_score", 0))
 	out["sketch_score"] = int(out.get("sketch_score", 0))
 	out["word_score"] = int(out.get("word_score", 0))
@@ -38,7 +57,7 @@ func normalize_player_entry(entry: Dictionary, fallback_name: String = "Player")
 	return out
 
 func host_game(player_name: String, port: int = DEFAULT_PORT) -> int:
-	reset_network()
+	reset_network(true)
 	local_player_name = player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Host"
 
 	var net := ENetMultiplayerPeer.new()
@@ -49,13 +68,16 @@ func host_game(player_name: String, port: int = DEFAULT_PORT) -> int:
 
 	peer = net
 	multiplayer.multiplayer_peer = peer
-	players[1] = normalize_player_entry({ "name": local_player_name }, local_player_name)
+	var saved_host := _saved_player_entry(local_player_name)
+	if saved_host.is_empty():
+		saved_host = { "name": local_player_name }
+	players[1] = normalize_player_entry(saved_host, local_player_name)
 	connection_status_changed.emit("Hosting on port %d" % port)
 	players_updated.emit()
 	return OK
 
 func join_game(address: String, player_name: String, port: int = DEFAULT_PORT) -> int:
-	reset_network()
+	reset_network(true)
 	var clean_addr := address.strip_edges()
 	if clean_addr.is_empty():
 		clean_addr = "127.0.0.1"
@@ -120,6 +142,10 @@ func register_player_rpc(p_name: String) -> void:
 		clean_name = "Player %d" % sender_id
 
 	var existing: Dictionary = players.get(sender_id, players.get(str(sender_id), {}))
+	if existing.is_empty() or str(existing.get("name", "")).begins_with("Player "):
+		var saved_guest := _saved_player_entry(clean_name)
+		if not saved_guest.is_empty():
+			existing = saved_guest
 	existing["name"] = clean_name
 	players[sender_id] = normalize_player_entry(existing, clean_name)
 	sync_players.rpc(players)
@@ -153,7 +179,7 @@ func award_game_points(peer_id: Variant, category: String, delta_pts: int) -> vo
 	var cat_key := "%s_score" % category.strip_edges().to_lower()
 	if cat_key in ["trivia_score", "sketch_score", "word_score"]:
 		p[cat_key] = maxi(0, int(p.get(cat_key, 0)) + delta_pts)
-	p["score"] = maxi(0, int(p.get("score", 0)) + delta_pts)
+	p["score"] = int(p.get("trivia_score", 0)) + int(p.get("sketch_score", 0)) + int(p.get("word_score", 0))
 	players[key] = p
 
 	sync_players.rpc(players)
@@ -173,13 +199,18 @@ func reset_all_scores() -> void:
 		p["word_score"] = 0
 		p["score"] = 0
 		players[pid] = p
+	session_scores = players.duplicate(true)
 
 	if is_active_host():
 		sync_players.rpc(players)
 	else:
 		players_updated.emit()
 
-func reset_network() -> void:
+func reset_network(preserve_scores: bool = false) -> void:
+	if preserve_scores and not players.is_empty():
+		session_scores = players.duplicate(true)
+	elif not preserve_scores:
+		session_scores.clear()
 	if multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer = null
 	if peer != null:

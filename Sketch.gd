@@ -33,6 +33,7 @@ func _ready() -> void:
 	ui.generate_sketch_requested.connect(_on_generate_sketch_requested)
 	ui.reveal_scores_requested.connect(_on_reveal_scores_requested)
 	ui.next_round_requested.connect(_on_next_round_requested)
+	ui.finish_game_requested.connect(_on_finish_game_requested)
 	ui.vote_cast.connect(_on_vote_cast)
 	ui.return_lobby_requested.connect(_on_back_to_lobby_pressed)
 	api.sketch_ready.connect(_on_sketch_ready)
@@ -215,7 +216,7 @@ func cast_vote_rpc(target_peer_id: int) -> void:
 	_apply_vote(voter_id, target_peer_id)
 
 func _apply_vote(voter_id: int, target_peer_id: int) -> void:
-	if voter_id == target_peer_id or not _submissions.has(target_peer_id):
+	if voter_id == target_peer_id or not Network.players.has(voter_id) or not _submissions.has(target_peer_id):
 		return
 	_voters[voter_id] = target_peer_id
 
@@ -267,17 +268,7 @@ func _commit_round_points_once() -> void:
 			continue
 		_committed_round_points[pid] = target_pts
 
-		if Network.players.has(pid):
-			var p: Dictionary = Network.players[pid]
-			p["score"] = maxi(0, int(p.get("score", 0)) + delta_pts)
-			Network.players[pid] = p
-		elif Network.players.has(str(pid)):
-			var p: Dictionary = Network.players[str(pid)]
-			p["score"] = maxi(0, int(p.get("score", 0)) + delta_pts)
-			Network.players[str(pid)] = p
-
-	if Network.has_method("sync_players"):
-		Network.sync_players.rpc(Network.players)
+		Network.award_game_points(pid, "sketch", delta_pts)
 
 func _on_next_round_requested() -> void:
 	if not Network.is_active_host():
@@ -287,6 +278,18 @@ func _on_next_round_requested() -> void:
 	_voters.clear()
 	_committed_round_points.clear()
 	reset_round_ui.rpc()
+
+func _on_finish_game_requested() -> void:
+	if not Network.is_active_host():
+		return
+	_commit_round_points_once()
+	show_game_over.rpc(Network.players)
+
+@rpc("authority", "call_local", "reliable")
+func show_game_over(updated_players: Dictionary) -> void:
+	Network.players = updated_players
+	ui.update_scoreboard(Network.players)
+	ui.show_game_over(Network.players)
 
 @rpc("authority", "call_local", "reliable")
 func reset_round_ui() -> void:
@@ -304,10 +307,10 @@ func _on_back_to_lobby_pressed() -> void:
 	if Network.is_active_host():
 		return_to_lobby.rpc()
 	else:
-		Network.reset_network()
+		Network.reset_network(true)
 		get_tree().change_scene_to_file(LOBBY_SCENE_PATH)
 
 @rpc("authority", "call_local", "reliable")
 func return_to_lobby() -> void:
-	Network.reset_network()
+	Network.reset_network(true)
 	get_tree().change_scene_to_file(LOBBY_SCENE_PATH)
