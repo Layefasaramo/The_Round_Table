@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://c7s6k47kwda72"]
+
+[ext_resource type="Script" uid="uid://cw1dlrk4sc7yt" path="res://WordScramble.gd" id="1_vx1sc"]
+
+[node name="WordScramble" type="Control" unique_id=1619869645]
+layout_mode = 3
+anchors_preset = 0
+script = ExtResource("1_vx1sc")

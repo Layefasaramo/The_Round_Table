@@ -37,6 +37,7 @@ var right_seats_vbox: VBoxContainer
 
 var trivia_btn: Button
 var sketch_btn: Button
+var word_btn: Button
 var start_game_btn: Button
 var join_seat_btn: Button
 var host_btn: Button
@@ -93,6 +94,19 @@ func _set_centered_box(ctrl: Control, cx: float, cy: float, w: float, h: float) 
 	ctrl.offset_top = -h * 0.5
 	ctrl.offset_right = w * 0.5
 	ctrl.offset_bottom = h * 0.5
+
+func _style_line_edit(le: LineEdit, placeholder_txt: String) -> void:
+	le.placeholder_text = placeholder_txt
+	le.editable = true
+	le.context_menu_enabled = true
+	le.caret_blink = true
+	le.caret_blink_interval = 0.5
+	le.caret_force_displayed = true
+	le.add_theme_stylebox_override("normal", _make_box(COL_CREAM_CARD, 8, COL_WOOD_DARK, 1, 10, 4))
+	le.add_theme_stylebox_override("focus", _make_box(Color.WHITE, 8, COL_TEAL, 2, 10, 4))
+	le.add_theme_color_override("font_color", COL_INK)
+	le.add_theme_color_override("font_placeholder_color", COL_MUTED)
+	le.add_theme_color_override("caret_color", Color("#111111"))
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
@@ -172,25 +186,36 @@ func _build_ui() -> void:
 	# Game Modes balanced inside the upper cream crescent
 	trivia_btn = Button.new()
 	trivia_btn.text = "Trivia"
-	trivia_btn.add_theme_font_size_override("font_size", 13)
+	trivia_btn.add_theme_font_size_override("font_size", 12)
 	trivia_btn.pressed.connect(
 		func():
 			set_selected_game("trivia")
 			game_selected.emit("trivia")
 	)
-	_set_centered_box(trivia_btn, 0.415, 0.305, 86, 36)
+	_set_centered_box(trivia_btn, 0.36, 0.305, 76, 34)
 	stage.add_child(trivia_btn)
 
 	sketch_btn = Button.new()
 	sketch_btn.text = "Sketch"
-	sketch_btn.add_theme_font_size_override("font_size", 13)
+	sketch_btn.add_theme_font_size_override("font_size", 12)
 	sketch_btn.pressed.connect(
 		func():
 			set_selected_game("sketch")
 			game_selected.emit("sketch")
 	)
-	_set_centered_box(sketch_btn, 0.585, 0.305, 86, 36)
+	_set_centered_box(sketch_btn, 0.50, 0.285, 76, 34)
 	stage.add_child(sketch_btn)
+
+	word_btn = Button.new()
+	word_btn.text = "Word"
+	word_btn.add_theme_font_size_override("font_size", 12)
+	word_btn.pressed.connect(
+		func():
+			set_selected_game("word")
+			game_selected.emit("word")
+	)
+	_set_centered_box(word_btn, 0.64, 0.305, 76, 34)
+	stage.add_child(word_btn)
 
 	# Center "Start game" medallion button dead-center on the compass dial
 	start_game_btn = Button.new()
@@ -213,7 +238,7 @@ func _build_ui() -> void:
 	stage.add_child(rules_box)
 
 	var rules_lbl := Label.new()
-	rules_lbl.text = "10 Questions"
+	rules_lbl.text = "Party Rounds"
 	rules_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rules_lbl.add_theme_font_size_override("font_size", 12)
 	rules_lbl.add_theme_color_override("font_color", COL_CREAM_CARD)
@@ -264,18 +289,14 @@ func _build_ui() -> void:
 	seat_bar.add_child(bar_hbox)
 
 	name_input = LineEdit.new()
-	name_input.placeholder_text = "Your name"
 	name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_input.add_theme_stylebox_override("normal", _make_box(COL_CREAM_CARD, 8, COL_WOOD_DARK, 1, 10, 4))
-	name_input.add_theme_color_override("font_color", COL_INK)
+	_style_line_edit(name_input, "Your name")
 	bar_hbox.add_child(name_input)
 
 	ip_input = LineEdit.new()
-	ip_input.placeholder_text = "Host IP"
 	ip_input.text = "127.0.0.1"
 	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ip_input.add_theme_stylebox_override("normal", _make_box(COL_CREAM_CARD, 8, COL_WOOD_DARK, 1, 10, 4))
-	ip_input.add_theme_color_override("font_color", COL_INK)
+	_style_line_edit(ip_input, "Host IP")
 	bar_hbox.add_child(ip_input)
 
 	host_btn = Button.new()
@@ -313,6 +334,10 @@ func _refresh_mode_buttons() -> void:
 		var sel := (selected_game == "sketch")
 		sketch_btn.add_theme_stylebox_override("normal", _make_box(COL_TEAL if sel else COL_CREAM_CARD, 14, COL_WOOD_DARK, 2, 10, 5))
 		sketch_btn.add_theme_color_override("font_color", Color.WHITE if sel else COL_INK)
+	if word_btn != null:
+		var sel := (selected_game == "word" or selected_game == "word_scramble")
+		word_btn.add_theme_stylebox_override("normal", _make_box(COL_GOLD if sel else COL_CREAM_CARD, 14, COL_WOOD_DARK, 2, 10, 5))
+		word_btn.add_theme_color_override("font_color", COL_INK)
 
 func _make_seat_card(player_name: String, badge_text: String, token_color: Color, is_host: bool) -> PanelContainer:
 	var card := PanelContainer.new()
@@ -362,7 +387,8 @@ func set_selected_game(game_id: String) -> void:
 	_refresh_mode_buttons()
 
 func set_room_info(ip_text: String, _hint_text: String = "") -> void:
-	room_ip_label.text = ip_text
+	if room_ip_label != null:
+		room_ip_label.text = ip_text
 
 func set_connection_state(connected: bool, is_host: bool) -> void:
 	start_game_btn.visible = (not connected) or is_host
@@ -377,8 +403,10 @@ func set_connection_state(connected: bool, is_host: bool) -> void:
 		header_sub_label.text = "You are hosting the table."
 	else:
 		header_sub_label.text = "Seated at the table — waiting for host."
+
 func set_status(message: String) -> void:
-	status_label.text = message
+	if status_label != null:
+		status_label.text = message
 
 func update_players(players: Dictionary, host_id: int = 1) -> void:
 	for child in left_seats_vbox.get_children():
@@ -391,7 +419,10 @@ func update_players(players: Dictionary, host_id: int = 1) -> void:
 	var initials: Array[String] = []
 
 	for id in players:
-		var p: Dictionary = players[id]
+		var p_var: Variant = players[id]
+		if typeof(p_var) != TYPE_DICTIONARY:
+			continue
+		var p: Dictionary = p_var
 		var pid := int(id)
 		var is_host := (pid == host_id or pid == 1)
 		var p_name := str(p.get("name", "Player")).strip_edges()
@@ -412,6 +443,7 @@ func update_players(players: Dictionary, host_id: int = 1) -> void:
 	if players.is_empty():
 		left_seats_vbox.add_child(_make_seat_card("Seat 1", "Host", COL_CORAL, true))
 		right_seats_vbox.add_child(_make_seat_card("Seat 2", "Open", COL_TEAL, false))
+
 func reset_lobby(local_ip: String = "127.0.0.1") -> void:
 	selected_game = "trivia"
 	_refresh_mode_buttons()
