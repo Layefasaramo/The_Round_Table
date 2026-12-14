@@ -45,7 +45,7 @@ func _ready() -> void:
 	ui.set_player_count(max(1, Network.players.size()))
 	ui.update_scoreboard(Network.players)
 
-	if Network.is_dedicated_server():
+	if Network.is_active_host():
 		return
 	if Network.is_room_leader():
 		ui.show_topic_picker()
@@ -61,7 +61,7 @@ func _refresh_room_role() -> void:
 		ui.show_topic_picker()
 
 func _on_start_round_pressed(topic: String) -> void:
-	if Network.is_dedicated_server():
+	if Network.is_active_host():
 		_begin_start_round(topic)
 	elif Network.is_room_leader():
 		request_start_round.rpc_id(1, topic)
@@ -69,7 +69,7 @@ func _on_start_round_pressed(topic: String) -> void:
 		return
 
 func _begin_start_round(topic: String) -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	current_topic = topic
 	notify_loading.rpc(current_topic)
@@ -77,7 +77,7 @@ func _begin_start_round(topic: String) -> void:
 
 @rpc("any_peer", "reliable")
 func request_start_round(topic: String) -> void:
-	if Network.is_dedicated_server() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
+	if Network.is_active_host() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
 		_begin_start_round(topic)
 
 @rpc("authority", "call_local", "reliable")
@@ -90,7 +90,7 @@ func notify_loading(topic: String) -> void:
 	ui.set_status("⏳ Fetching questions...")
 
 func _on_questions_loaded(loaded: Array) -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	questions = loaded.duplicate(true)
 	questions_ready = not questions.is_empty()
@@ -106,7 +106,7 @@ func sync_questions(synced_questions: Array, topic: String) -> void:
 
 @rpc("any_peer", "reliable")
 func request_current_question() -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
 	if not questions_ready or questions.is_empty():
@@ -166,7 +166,7 @@ func _get_active_peer_count() -> int:
 func _on_players_updated() -> void:
 	ui.update_scoreboard(Network.players)
 	ui.set_player_count(max(1, Network.players.size()))
-	if not Network.is_dedicated_server() or next_enabled_this_round or not questions_ready:
+	if not Network.is_active_host() or next_enabled_this_round or not questions_ready:
 		return
 	var expected_count := _get_active_peer_count()
 	if answered_this_round.size() >= expected_count:
@@ -186,7 +186,7 @@ func _find_player_key(sender_id: int) -> Variant:
 
 @rpc("any_peer", "reliable")
 func submit_answer(q_idx: int, choice_idx: int) -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
 	if sender_id == 0:
@@ -226,7 +226,7 @@ func _handle_submit_answer(sender_id: int, q_idx: int, choice_idx: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func update_host_progress(answered_count: int, expected_count: int) -> void:
-	if Network.is_dedicated_server() and not next_enabled_this_round:
+	if Network.is_active_host() and not next_enabled_this_round:
 		ui.set_status("⏳ Answers locked: %d / %d (Next unlocks when all answer)" % [answered_count, expected_count])
 
 @rpc("authority", "call_local", "reliable")
@@ -244,14 +244,14 @@ func _on_next_pressed() -> void:
 		return
 	if not next_enabled_this_round:
 		return
-	if Network.is_dedicated_server():
+	if Network.is_active_host():
 		_send_question(current_index + 1)
 	else:
 		request_next_question.rpc_id(1)
 
 @rpc("any_peer", "reliable")
 func request_next_question() -> void:
-	if Network.is_dedicated_server() and multiplayer.get_remote_sender_id() == Network.room_leader_id and next_enabled_this_round:
+	if Network.is_active_host() and multiplayer.get_remote_sender_id() == Network.room_leader_id and next_enabled_this_round:
 		_send_question(current_index + 1)
 
 @rpc("authority", "call_local", "reliable")
