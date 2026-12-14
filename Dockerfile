@@ -17,6 +17,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY . /app
 
+RUN /usr/local/bin/godot --headless --path /app --import --quit
+
 EXPOSE 8080
 
 CMD ["/usr/local/bin/godot", "--headless", "--path", "/app", "--", "--server"]
