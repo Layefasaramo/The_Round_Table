@@ -48,7 +48,9 @@ func start_dedicated_server() -> int:
 	if is_active_host():
 		return OK
 	reset_network(false)
-	var port_text := OS.get_environment("PORT").strip_edges()
+	# PORT is the public HTTP/WebSocket proxy in deployment. The game server
+	# listens behind it on GAME_PORT so Render can probe the public HTTP port.
+	var port_text := OS.get_environment("GAME_PORT").strip_edges()
 	var port := int(port_text) if port_text.is_valid_int() else DEFAULT_PORT
 	port = clampi(port, 1, 65535)
 

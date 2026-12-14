@@ -2,10 +2,12 @@
 
 ## Architecture
 
-The cloud process is a headless Godot WebSocket server. It is peer 1 and owns
-game state. The first connected human becomes room_leader_id; that player gets
-the lobby and round-control buttons. The server does not count as one of the
-eight human seats.
+The cloud process runs Nginx on the provider's public `PORT` and a headless
+Godot WebSocket server behind it on `GAME_PORT` (8081 by default). Nginx
+answers HTTP health checks at `/healthz` and forwards WebSocket upgrades to
+Godot. Godot is peer 1 and owns game state. The first connected human becomes
+room_leader_id; that player gets the lobby and round-control buttons. The
+server does not count as one of the eight human seats.
 
 The itch.io WebGL client must connect to the provider's secure WebSocket URL:
 
@@ -20,9 +22,10 @@ From the project root:
     docker build -t a-round-table-server .
     docker run --rm -p 8080:8080 -e PORT=8080 a-round-table-server
 
-The container prints SERVER_READY listening on 0.0.0.0:8080 when it is ready.
-A local WebSocket URL is ws://127.0.0.1:8080; a deployed HTTPS itch.io client
-must use wss://, not ws://.
+The container prints `SERVER_READY listening on 0.0.0.0:8081` when Godot is
+ready. Nginx serves HTTP on port 8080, including `http://127.0.0.1:8080/healthz`;
+the local WebSocket URL is `ws://127.0.0.1:8080`. A deployed HTTPS itch.io
+client must use `wss://`, not `ws://`.
 
 ## Railway
 
@@ -40,8 +43,9 @@ must use wss://, not ws://.
 1. Create a Web Service from this repository.
 2. Choose Docker and keep the Dockerfile path as /Dockerfile.
 3. Set the service region and deploy. Render supplies PORT to the container.
-4. Copy the generated onrender.com hostname into the client as a wss:// URL.
-5. Keep the service running; the WebSocket game server is not a static site.
+4. Set the health check path to `/healthz` (if configuring a health check).
+5. Copy the generated onrender.com hostname into the client as a `wss://` URL.
+6. Keep the service running; the WebSocket game server is not a static site.
 
 ## Export the Web client
 
