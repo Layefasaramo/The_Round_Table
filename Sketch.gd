@@ -1,12 +1,16 @@
 extends Control
 
 const LOBBY_SCENE_PATH := "res://lobby.tscn"
+const SketchAPIScript = preload("res://SketchAPI.gd")
 
 var ui: SketchUI
+var _sketch_api: SketchAPI
 
 var _time_left := 0.0
 var _round_active := false
 var _current_prompt := ""
+var _prompt_image_png := PackedByteArray()
+var _prompt_source := "Word Prompt"
 var _submissions := {} # peer_id -> Dictionary
 var _voters := {}      # voter_peer_id -> target_peer_id
 var _committed_round_points := {} # peer_id -> int added to Network.players score
@@ -20,6 +24,12 @@ func _ready() -> void:
 	ui = SketchUI.new()
 	ui.name = "SketchUI"
 	add_child(ui)
+
+	_sketch_api = SketchAPIScript.new()
+	_sketch_api.name = "SketchAPI"
+	add_child(_sketch_api)
+	if not _sketch_api.sketch_ready.is_connected(_on_sketch_ready):
+		_sketch_api.sketch_ready.connect(_on_sketch_ready)
 
 	var is_leader := Network.is_room_leader()
 	ui.configure_for_host(is_leader)
@@ -45,7 +55,9 @@ func _ready() -> void:
 @rpc("any_peer", "reliable")
 func client_scene_ready() -> void:
 	if Network.is_active_host() and _round_active and multiplayer.get_remote_sender_id() > 1:
-		start_round_broadcast.rpc_id(multiplayer.get_remote_sender_id(), _current_prompt, _time_left)
+		var peer_id := multiplayer.get_remote_sender_id()
+		start_round_broadcast.rpc_id(peer_id, _current_prompt, _time_left)
+		sync_prompt_visual.rpc_id(peer_id, _prompt_image_png, _prompt_source)
 
 func _process(delta: float) -> void:
 	if not _round_active:
@@ -81,14 +93,39 @@ func start_round_broadcast(prompt_text: String, duration: float) -> void:
 	_submissions.clear()
 	_voters.clear()
 	_committed_round_points.clear()
+	_prompt_image_png = PackedByteArray()
+	_prompt_source = "Generating Cartoon AI..."
 
-	ui.set_prompt_card(_current_prompt)
+	ui.set_prompt_image(null, _current_prompt, _prompt_source)
 	ui.hide_reveal()
 	ui.clear_canvas()
 	ui.set_drawing_enabled(true)
 	ui.set_prompt_info(prompt_text, "Host prompt")
 	ui.set_timer(duration)
 	ui.set_status("Draw '%s' before the timer runs out!" % prompt_text)
+	if Network.is_active_host() and _sketch_api != null:
+		_sketch_api.request_sketch(prompt_text)
+
+func _on_sketch_ready(prompt_text: String, image: Image, source_label: String) -> void:
+	if not Network.is_active_host() or not _round_active or prompt_text != _current_prompt:
+		return
+	_prompt_source = source_label if not source_label.strip_edges().is_empty() else "Word Prompt"
+	if image != null and not image.is_empty():
+		_prompt_image_png = image.save_png_to_buffer()
+	else:
+		_prompt_image_png = PackedByteArray()
+	sync_prompt_visual.rpc(_prompt_image_png, _prompt_source)
+
+@rpc("authority", "call_local", "reliable")
+func sync_prompt_visual(png_bytes: PackedByteArray, source_label: String) -> void:
+	_prompt_image_png = png_bytes
+	_prompt_source = source_label
+	var image: Image = null
+	if not png_bytes.is_empty() and DisplayServer.get_name() != "headless":
+		image = Image.new()
+		if image.load_png_from_buffer(png_bytes) != OK:
+			image = null
+	ui.set_prompt_image(image, _current_prompt, _prompt_source)
 
 func _on_reveal_scores_requested() -> void:
 	if not Network.is_room_leader():
@@ -295,6 +332,9 @@ func show_game_over(updated_players: Dictionary) -> void:
 @rpc("authority", "call_local", "reliable")
 func reset_round_ui() -> void:
 	_round_active = false
+	_prompt_image_png = PackedByteArray()
+	_prompt_source = "Word Prompt"
+	ui.set_prompt_image(null, "Waiting for prompt", _prompt_source)
 	ui.hide_reveal()
 	ui.clear_canvas()
 	ui.set_drawing_enabled(false)

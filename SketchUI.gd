@@ -36,6 +36,7 @@ var timer_pill_label: Label
 var status_label: Label
 
 var prompt_card_label: Label
+var prompt_image: TextureRect
 var draw_surface: _SketchCanvasControl
 
 var host_controls_row: HBoxContainer
@@ -158,6 +159,14 @@ func _build_ui() -> void:
 	prompt_card_label.add_theme_color_override("font_color", COL_INK)
 	prompt_card_label.text = "Waiting for prompt"
 	ref_box.add_child(prompt_card_label)
+
+	prompt_image = TextureRect.new()
+	prompt_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	prompt_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	prompt_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	prompt_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prompt_image.visible = false
+	ref_box.add_child(prompt_image)
 
 	# Drawing Canvas Card
 	var draw_card := PanelContainer.new()
@@ -366,7 +375,10 @@ func configure_for_host(is_host: bool) -> void:
 	next_round_btn.visible = is_host
 
 func set_prompt_info(prompt_text: String, _source_label: String) -> void:
-	prompt_pill_label.text = "Prompt: %s" % prompt_text
+	var source := _source_label.strip_edges()
+	if source.is_empty():
+		source = "Word Prompt"
+	prompt_pill_label.text = "Prompt: %s · %s" % [prompt_text, source]
 
 func set_timer(seconds_left: float) -> void:
 	timer_pill_label.text = "%ds" % int(ceil(maxf(0.0, seconds_left)))
@@ -379,6 +391,20 @@ func set_prompt_card(prompt_text: String) -> void:
 	if clean_prompt.is_empty():
 		clean_prompt = "something"
 	prompt_card_label.text = "Draw: %s" % clean_prompt
+
+func set_prompt_image(image: Image, prompt_text: String, source_label: String) -> void:
+	set_prompt_info(prompt_text, source_label)
+	if prompt_image == null:
+		return
+	if image == null or image.is_empty() or DisplayServer.get_name() == "headless":
+		prompt_image.texture = null
+		prompt_image.visible = false
+		prompt_card_label.visible = true
+		set_prompt_card(prompt_text)
+		return
+	prompt_image.texture = ImageTexture.create_from_image(image)
+	prompt_image.visible = true
+	prompt_card_label.visible = false
 
 func clear_canvas() -> void:
 	if draw_surface != null:
