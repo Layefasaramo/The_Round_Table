@@ -1,5 +1,7 @@
 extends Control
 
+const BrowserInputScript = preload("res://BrowserInput.gd")
+
 const LOBBY_SCENE_PATH := "res://lobby.tscn"
 
 const COL_BG_WOOD := Color("#5B371C")
@@ -614,7 +616,7 @@ func _split_chars(txt: String) -> Array[String]:
 	return out
 
 func _style_line_edit(le: LineEdit, placeholder_txt: String) -> void:
-	BrowserInput.configure_line_edit(le)
+	BrowserInputScript.configure_line_edit(le)
 	le.placeholder_text = placeholder_txt
 	le.editable = true
 	le.context_menu_enabled = true

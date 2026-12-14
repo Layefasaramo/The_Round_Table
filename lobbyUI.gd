@@ -1,6 +1,8 @@
 extends Control
 class_name LobbyUI
 
+const BrowserInputScript = preload("res://BrowserInput.gd")
+
 signal host_requested(player_name: String)
 signal join_requested(player_name: String, target_ip: String)
 signal copy_code_requested
@@ -98,7 +100,7 @@ func _set_centered_box(ctrl: Control, cx: float, cy: float, w: float, h: float) 
 	ctrl.offset_bottom = h * 0.5
 
 func _style_line_edit(le: LineEdit, placeholder_txt: String) -> void:
-	BrowserInput.configure_line_edit(le)
+	BrowserInputScript.configure_line_edit(le)
 	le.placeholder_text = placeholder_txt
 	le.editable = true
 	le.context_menu_enabled = true
@@ -307,7 +309,7 @@ func _build_ui() -> void:
 	paste_btn.custom_minimum_size = Vector2(58, 32)
 	paste_btn.add_theme_stylebox_override("normal", _make_box(COL_CREAM_CARD, 10, COL_WOOD_DARK, 1, 8, 3))
 	paste_btn.add_theme_color_override("font_color", COL_INK)
-	paste_btn.pressed.connect(func(): BrowserInput.paste_from_web(ip_input))
+	paste_btn.pressed.connect(func(): BrowserInputScript.paste_from_web(ip_input))
 	bar_hbox.add_child(paste_btn)
 
 	host_btn = Button.new()

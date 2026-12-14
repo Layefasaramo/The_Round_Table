@@ -1,5 +1,7 @@
 extends Control
 
+const BrowserInputScript = preload("res://BrowserInput.gd")
+
 const TRIVIA_SCENE_PATH := "res://Trivia.tscn"
 const SKETCH_SCENE_PATH := "res://Sketch.tscn"
 const WORD_SCRAMBLE_SCENE_PATH := "res://WordScramble.tscn"
@@ -187,7 +189,7 @@ func _network_error_message(error_code: int) -> String:
 func _on_copy_code_requested() -> void:
 	if ui.room_ip_label != null:
 		DisplayServer.clipboard_set(ui.room_ip_label.text)
-		BrowserInput.copy_to_web(ui.room_ip_label.text)
+		BrowserInputScript.copy_to_web(ui.room_ip_label.text)
 		ui.set_status("Copied " + ui.room_ip_label.text)
 
 func _on_game_selected(game_id: String) -> void:
