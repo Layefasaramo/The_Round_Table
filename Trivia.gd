@@ -53,6 +53,11 @@ func _ready() -> void:
 		ui.set_status("⏳ Waiting for host to pick a topic...")
 		request_current_question.rpc_id(1)
 
+@rpc("any_peer", "reliable")
+func client_scene_ready() -> void:
+	if Network.is_active_host() and multiplayer.get_remote_sender_id() > 1:
+		request_current_question.rpc_id(multiplayer.get_remote_sender_id())
+
 func _refresh_room_role() -> void:
 	if ui == null:
 		return

@@ -38,10 +38,13 @@ text = "The Round Table "
 [node name="NameInput" type="LineEdit" parent="VBoxContainer" unique_id=1471405214]
 layout_mode = 2
 placeholder_text = "ENTER YOUR NAMEDSSDDDDD"
+virtual_keyboard_enabled = true
 
 [node name="IpInput" type="LineEdit" parent="VBoxContainer" unique_id=520681478]
 layout_mode = 2
 placeholder_text = "Host IP"
+text = "wss://the-round-table-obr1.onrender.com"
+virtual_keyboard_enabled = true
 
 [node name="PlayersLabel" type="Label" parent="VBoxContainer" unique_id=1993859214]
 layout_mode = 2

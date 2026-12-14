@@ -11,6 +11,7 @@ const LOBBY_SCENE_PATH := "res://lobby.tscn"
 const TRIVIA_SCENE_PATH := "res://Trivia.tscn"
 const SKETCH_SCENE_PATH := "res://Sketch.tscn"
 const WORD_SCRAMBLE_SCENE_PATH := "res://WordScramble.tscn"
+const DEFAULT_SERVER_URL := "wss://the-round-table-obr1.onrender.com"
 
 var peer: MultiplayerPeer = null
 var is_dedicated_server := false
@@ -74,7 +75,8 @@ func join_server(server_url: String) -> int:
 	if url.is_empty():
 		connection_status_changed.emit("Enter the public WebSocket server URL.")
 		return ERR_INVALID_PARAMETER
-	if not url.begins_with("ws://") and not url.begins_with("wss://"):
+	var url_lower := url.to_lower()
+	if not url_lower.begins_with("ws://") and not url_lower.begins_with("wss://"):
 		url = "wss://" + url
 
 	local_player_name = local_player_name.strip_edges()
@@ -155,8 +157,22 @@ func request_reset_scores_rpc() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_load_minigame(scene_path: String) -> void:
-	if ResourceLoader.exists(scene_path):
+	if not ResourceLoader.exists(scene_path):
+		return
+	var current := get_tree().current_scene.scene_file_path if get_tree().current_scene != null else ""
+	if current != scene_path:
 		get_tree().change_scene_to_file(scene_path)
+	await get_tree().process_frame
+	if is_active_client() and get_tree().current_scene != null and get_tree().current_scene.has_method("client_scene_ready"):
+		get_tree().current_scene.client_scene_ready.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func _request_minigame_ready(scene_path: String) -> void:
+	if not is_active_host() or scene_path != selected_game_scene:
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id > 1 and get_tree().current_scene != null and get_tree().current_scene.has_method("client_scene_ready"):
+		get_tree().current_scene.client_scene_ready.rpc_id(sender_id)
 
 func _on_connected_to_server() -> void:
 	connection_status_changed.emit("Connected to the game server.")

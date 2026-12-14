@@ -9,6 +9,7 @@ var selected_game := "trivia"
 var _is_hosting := false
 var score_modal: HighScoreModal
 var scores_btn: Button
+var health_request: HTTPRequest
 
 func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -51,6 +52,20 @@ func _ready() -> void:
 	ui.set_room_info("", "")
 	_sync_ui_role_state()
 	_refresh_players()
+
+func _probe_server_health() -> void:
+	if not OS.has_feature("web"):
+		return
+	if health_request != null:
+		health_request.queue_free()
+	health_request = HTTPRequest.new()
+	health_request.name = "ServerHealthRequest"
+	add_child(health_request)
+	health_request.request_completed.connect(func(_result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray):
+		if response_code >= 200 and response_code < 500 and Network.is_active_client():
+			ui.set_status("Server is awake. Connecting to the table...")
+	)
+	health_request.request("https://the-round-table-obr1.onrender.com/healthz")
 
 func _setup_high_score_ui() -> void:
 	scores_btn = Button.new()
@@ -145,6 +160,10 @@ func _on_join_requested(player_name: String, target_ip: String) -> void:
 	SoundFx.play_bgm()
 	Network.local_player_name = player_name
 	var server_url := target_ip.strip_edges()
+	if server_url.is_empty():
+		server_url = Network.DEFAULT_SERVER_URL
+	_probe_server_health()
+	ui.set_status("Waking up server... Connecting to the table...")
 	ui.set_room_info(server_url, "")
 	var res_var: Variant = Network.join_server(server_url)
 	_sync_ui_role_state()
@@ -168,6 +187,7 @@ func _network_error_message(error_code: int) -> String:
 func _on_copy_code_requested() -> void:
 	if ui.room_ip_label != null:
 		DisplayServer.clipboard_set(ui.room_ip_label.text)
+		BrowserInput.copy_to_web(ui.room_ip_label.text)
 		ui.set_status("Copied " + ui.room_ip_label.text)
 
 func _on_game_selected(game_id: String) -> void:

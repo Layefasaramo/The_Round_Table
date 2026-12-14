@@ -340,6 +340,7 @@ func _build_game_over_overlay() -> void:
 	vb.add_child(back_btn)
 
 func _style_line_edit(le: LineEdit, placeholder_text: String = "") -> void:
+	BrowserInput.configure_line_edit(le)
 	if placeholder_text != "":
 		le.placeholder_text = placeholder_text
 	le.editable = true

@@ -42,12 +42,17 @@ func _ready() -> void:
 	else:
 		ui.set_status("Waiting for the host to deal a drawing prompt...")
 
+@rpc("any_peer", "reliable")
+func client_scene_ready() -> void:
+	if Network.is_active_host() and _round_active and multiplayer.get_remote_sender_id() > 1:
+		start_round_broadcast.rpc_id(multiplayer.get_remote_sender_id(), _current_prompt, _time_left)
+
 func _process(delta: float) -> void:
 	if not _round_active:
 		return
 	_time_left = maxf(0.0, _time_left - delta)
 	ui.set_timer(_time_left)
-	if Network.is_dedicated_server() and _time_left <= 0.0:
+	if Network.is_active_host() and _time_left <= 0.0:
 		_round_active = false
 		_begin_reveal()
 
@@ -64,7 +69,7 @@ func _on_deal_prompt_requested(prompt_text: String, duration_sec: int) -> void:
 
 @rpc("any_peer", "reliable")
 func request_deal_prompt(prompt_text: String, duration: float) -> void:
-	if Network.is_dedicated_server() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
+	if Network.is_active_host() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
 		start_round_broadcast.rpc(prompt_text, duration)
 
 @rpc("authority", "call_local", "reliable")
@@ -93,7 +98,7 @@ func _on_reveal_scores_requested() -> void:
 
 @rpc("any_peer", "reliable")
 func request_reveal_scores() -> void:
-	if Network.is_dedicated_server() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
+	if Network.is_active_host() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
 		_begin_reveal()
 
 func _begin_reveal() -> void:
@@ -111,7 +116,7 @@ func request_submissions() -> void:
 
 @rpc("any_peer", "reliable")
 func submit_drawing(png_buf: PackedByteArray) -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
 	if sender_id == 0:
@@ -192,7 +197,7 @@ func _on_vote_cast(target_peer_id: int) -> void:
 
 @rpc("any_peer", "reliable")
 func cast_vote_rpc(target_peer_id: int) -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	var voter_id := multiplayer.get_remote_sender_id()
 	if voter_id == 0:
@@ -219,7 +224,7 @@ func _apply_vote(voter_id: int, target_peer_id: int) -> void:
 	_broadcast_reveal_state()
 
 func _broadcast_reveal_state() -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	var list: Array = []
 	for pid in _submissions:
@@ -241,7 +246,7 @@ func sync_reveal(entries: Array) -> void:
 	ui.set_status("Vote for the closest sketch! Match % + 25 pts per vote.")
 
 func _commit_round_points_once() -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	for pid in _submissions:
 		var s: Dictionary = _submissions[pid]
@@ -261,7 +266,7 @@ func _on_next_round_requested() -> void:
 
 @rpc("any_peer", "reliable")
 func request_next_round() -> void:
-	if not Network.is_dedicated_server() or multiplayer.get_remote_sender_id() != Network.room_leader_id:
+	if not Network.is_active_host() or multiplayer.get_remote_sender_id() != Network.room_leader_id:
 		return
 	_commit_round_points_once()
 	_submissions.clear()
@@ -276,7 +281,7 @@ func _on_finish_game_requested() -> void:
 
 @rpc("any_peer", "reliable")
 func request_finish_game() -> void:
-	if not Network.is_dedicated_server() or multiplayer.get_remote_sender_id() != Network.room_leader_id:
+	if not Network.is_active_host() or multiplayer.get_remote_sender_id() != Network.room_leader_id:
 		return
 	_commit_round_points_once()
 	show_game_over.rpc(Network.players)

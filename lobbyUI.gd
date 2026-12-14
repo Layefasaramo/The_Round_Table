@@ -42,6 +42,7 @@ var start_game_btn: Button
 var join_seat_btn: Button
 var host_btn: Button
 var copy_btn: Button
+var paste_btn: Button
 
 var name_input: LineEdit
 var ip_input: LineEdit
@@ -97,6 +98,7 @@ func _set_centered_box(ctrl: Control, cx: float, cy: float, w: float, h: float) 
 	ctrl.offset_bottom = h * 0.5
 
 func _style_line_edit(le: LineEdit, placeholder_txt: String) -> void:
+	BrowserInput.configure_line_edit(le)
 	le.placeholder_text = placeholder_txt
 	le.editable = true
 	le.context_menu_enabled = true
@@ -295,10 +297,18 @@ func _build_ui() -> void:
 	bar_hbox.add_child(name_input)
 
 	ip_input = LineEdit.new()
-	ip_input.text = ""
+	ip_input.text = "wss://the-round-table-obr1.onrender.com"
 	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_line_edit(ip_input, "wss://your-app.up.railway.app")
 	bar_hbox.add_child(ip_input)
+
+	paste_btn = Button.new()
+	paste_btn.text = "Paste"
+	paste_btn.custom_minimum_size = Vector2(58, 32)
+	paste_btn.add_theme_stylebox_override("normal", _make_box(COL_CREAM_CARD, 10, COL_WOOD_DARK, 1, 8, 3))
+	paste_btn.add_theme_color_override("font_color", COL_INK)
+	paste_btn.pressed.connect(func(): BrowserInput.paste_from_web(ip_input))
+	bar_hbox.add_child(paste_btn)
 
 	host_btn = Button.new()
 	host_btn.text = "Host Table"

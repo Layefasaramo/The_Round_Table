@@ -78,6 +78,11 @@ func _ready() -> void:
 	else:
 		_status_label.text = "Waiting for host to provide and scramble a word..."
 
+@rpc("any_peer", "reliable")
+func client_scene_ready() -> void:
+	if Network.is_active_host() and _round_active and multiplayer.get_remote_sender_id() > 1:
+		_rpc_deal_round.rpc_id(multiplayer.get_remote_sender_id(), _round_index, _target_word, _scrambled_word, _hint_label.text.trim_prefix("Hint: "), _time_left)
+
 func _process(delta: float) -> void:
 	if not _round_active:
 		return
@@ -88,7 +93,7 @@ func _process(delta: float) -> void:
 		_countdown_played = true
 		SoundFx.play("countdown_10")
 
-	if Network.is_dedicated_server() and _time_left <= 0.0:
+	if Network.is_active_host() and _time_left <= 0.0:
 		_round_active = false
 		_rpc_round_timeout.rpc(_target_word)
 
@@ -356,11 +361,11 @@ func _on_deal_random_word() -> void:
 
 @rpc("any_peer", "reliable")
 func request_word_round(word: String, hint: String) -> void:
-	if Network.is_dedicated_server() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
+	if Network.is_active_host() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
 		_deal_word_to_table(word, hint)
 
 func _deal_word_to_table(word: String, hint: String) -> void:
-	if not Network.is_dedicated_server():
+	if not Network.is_active_host():
 		return
 	if _round_index >= TOTAL_ROUNDS:
 		_rpc_finish_game.rpc()
@@ -426,7 +431,7 @@ func _on_submit_pressed() -> void:
 
 @rpc("any_peer", "reliable")
 func _rpc_submit_guess(guess: String) -> void:
-	if not Network.is_dedicated_server() or not _round_active:
+	if not Network.is_active_host() or not _round_active:
 		return
 
 	var sender_id: int = multiplayer.get_remote_sender_id()
@@ -462,7 +467,7 @@ func _rpc_round_won(winner_name: String, word: String, pts: int) -> void:
 
 	if _round_index >= TOTAL_ROUNDS:
 		_next_btn.visible = false
-		if Network.is_dedicated_server():
+		if Network.is_active_host():
 			await get_tree().create_timer(1.4).timeout
 			_rpc_finish_game.rpc()
 	else:
@@ -478,7 +483,7 @@ func _rpc_round_timeout(word: String) -> void:
 
 	if _round_index >= TOTAL_ROUNDS:
 		_next_btn.visible = false
-		if Network.is_dedicated_server():
+		if Network.is_active_host():
 			await get_tree().create_timer(1.4).timeout
 			_rpc_finish_game.rpc()
 	else:
@@ -550,7 +555,7 @@ func _on_play_again_pressed() -> void:
 
 @rpc("any_peer", "reliable")
 func request_reset_set() -> void:
-	if Network.is_dedicated_server() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
+	if Network.is_active_host() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
 		_rpc_reset_set.rpc()
 
 @rpc("authority", "call_local", "reliable")
@@ -609,6 +614,7 @@ func _split_chars(txt: String) -> Array[String]:
 	return out
 
 func _style_line_edit(le: LineEdit, placeholder_txt: String) -> void:
+	BrowserInput.configure_line_edit(le)
 	le.placeholder_text = placeholder_txt
 	le.editable = true
 	le.context_menu_enabled = true
