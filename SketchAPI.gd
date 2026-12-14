@@ -4,11 +4,13 @@ class_name SketchAPI
 signal sketch_ready(prompt_text: String, image: Image, source_label: String)
 
 const CF_IMAGE_MODEL := "@cf/black-forest-labs/flux-1-schnell"
-const REQUEST_TIMEOUT_SEC := 12.0
+const REQUEST_TIMEOUT_SEC := 25.0
 
 var _http: HTTPRequest
+var _request_timer: Timer
 var _pending_prompt := ""
-var _timeout_timer: SceneTreeTimer
+var _request_serial := 0
+var _request_in_flight := false
 var _cf_account_id := ""
 var _cf_api_token := ""
 
@@ -20,15 +22,35 @@ func _ready() -> void:
 	_http.timeout = REQUEST_TIMEOUT_SEC
 	add_child(_http)
 	_http.request_completed.connect(_on_request_completed)
+	_request_timer = Timer.new()
+	_request_timer.name = "SketchRequestTimeout"
+	_request_timer.one_shot = true
+	_request_timer.wait_time = REQUEST_TIMEOUT_SEC + 2.0
+	_request_timer.timeout.connect(_on_request_timeout)
+	add_child(_request_timer)
 
 func _load_credentials() -> void:
 	var cfg_account := ""
 	var cfg_token := ""
 
 	var cfg := ConfigFile.new()
-	if cfg.load("res://key.cfg") == OK:
-		cfg_account = str(cfg.get_value("cloudflare", "account_id", cfg.get_value("default", "CF_ACCOUNT_ID", "")))
-		cfg_token = str(cfg.get_value("cloudflare", "api_token", cfg.get_value("cloudflare", "ai_token", cfg.get_value("default", "CF_AI_TOKEN", ""))))
+	var cfg_result := cfg.load("res://key.cfg")
+	if cfg_result == OK:
+		cfg_account = _config_first_non_empty(cfg, [
+			["cloudflare", "account_id"],
+			["cloudflare", "CF_ACCOUNT_ID"],
+			["default", "CF_ACCOUNT_ID"]
+		])
+		cfg_token = _config_first_non_empty(cfg, [
+			["cloudflare", "api_token"],
+			["cloudflare", "ai_token"],
+			["cloudflare", "CF_API_TOKEN"],
+			["cloudflare", "CF_AI_TOKEN"],
+			["default", "CF_API_TOKEN"],
+			["default", "CF_AI_TOKEN"]
+		])
+	else:
+		print("SketchAPI: res://key.cfg unavailable (error %d); using environment variables." % cfg_result)
 
 	_cf_account_id = _first_non_empty([
 		cfg_account,
@@ -39,6 +61,20 @@ func _load_credentials() -> void:
 		OS.get_environment("CF_AI_TOKEN"),
 		OS.get_environment("CF_API_TOKEN")
 	])
+	if _cf_account_id.is_empty():
+		push_warning("SketchAPI: CF_ACCOUNT_ID is missing; image generation will use Word Prompt fallback.")
+	if _cf_api_token.is_empty():
+		push_warning("SketchAPI: CF_AI_TOKEN/CF_API_TOKEN is missing; image generation will use Word Prompt fallback.")
+	if OS.has_feature("web") and not _cf_api_token.is_empty():
+		push_warning("SketchAPI: direct Cloudflare calls from WebGL expose the token and may be blocked by CORS; use a server-side proxy for production.")
+
+func _config_first_non_empty(cfg: ConfigFile, candidates: Array) -> String:
+	for candidate in candidates:
+		if candidate is Array and candidate.size() == 2:
+			var value := str(cfg.get_value(str(candidate[0]), str(candidate[1]), ""))
+			if not value.strip_edges().is_empty():
+				return value.strip_edges()
+	return ""
 
 func _first_non_empty(candidates: Array[String]) -> String:
 	for c in candidates:
@@ -52,11 +88,16 @@ func request_sketch(prompt_text: String) -> void:
 	if clean.is_empty():
 		clean = "tiger"
 	_pending_prompt = clean
+	_request_serial += 1
+	var request_serial := _request_serial
+	_request_in_flight = false
+	_request_timer.stop()
 
 	if _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
 		_http.cancel_request()
 
 	if _cf_account_id.is_empty() or _cf_api_token.is_empty():
+		print("SketchAPI: request skipped because Cloudflare credentials are incomplete.")
 		_emit_word_fallback(clean)
 		return
 
@@ -71,32 +112,44 @@ func request_sketch(prompt_text: String) -> void:
 
 	var err: int = _http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(payload))
 	if err != OK:
-		push_warning("SketchAPI request error: %d" % err)
+		push_warning("SketchAPI: could not start Cloudflare request (error %d)." % err)
 		_emit_word_fallback(clean)
 		return
 
-	_timeout_timer = get_tree().create_timer(REQUEST_TIMEOUT_SEC + 1.0)
-	_timeout_timer.timeout.connect(
-		func():
-			if _pending_prompt == clean and _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
-				_http.cancel_request()
-				_emit_word_fallback(clean)
-	)
+	_request_in_flight = true
+	_request_timer.start()
+	print("SketchAPI: requesting Cloudflare image for '%s' (request %d)." % [clean, request_serial])
+
+func _on_request_timeout() -> void:
+	if not _request_in_flight:
+		return
+	var prompt := _pending_prompt
+	_request_in_flight = false
+	_pending_prompt = ""
+	if _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+		_http.cancel_request()
+	push_warning("SketchAPI: Cloudflare request timed out after %.1f seconds for '%s'." % [REQUEST_TIMEOUT_SEC, prompt])
+	_emit_word_fallback(prompt)
 
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if not _request_in_flight:
+		print("SketchAPI: ignoring stale Cloudflare callback.")
+		return
 	var prompt: String = _pending_prompt
+	_request_in_flight = false
+	_request_timer.stop()
 	if prompt.is_empty():
 		return
 	_pending_prompt = ""
 
 	if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300 or body.is_empty():
-		push_warning("SketchAPI HTTP %d (result=%d): %s" % [response_code, result, body.get_string_from_utf8().left(300)])
+		push_warning("SketchAPI: Cloudflare HTTP failure status=%d result=%d body=%s" % [response_code, result, body.get_string_from_utf8().left(500)])
 		_emit_word_fallback(prompt)
 		return
 
 	var img := _decode_cloudflare_image(body)
 	if img == null or img.is_empty():
-		push_warning("SketchAPI could not decode image from response: %s" % body.get_string_from_utf8().left(240))
+		push_warning("SketchAPI: Cloudflare response did not contain a decodable image: %s" % body.get_string_from_utf8().left(500))
 		_emit_word_fallback(prompt)
 		return
 
@@ -132,5 +185,8 @@ func _decode_cloudflare_image(body: PackedByteArray) -> Image:
 	return null
 
 func _emit_word_fallback(prompt: String) -> void:
+	print("SketchAPI: using Word Prompt fallback for '%s'." % prompt)
+	_request_in_flight = false
 	_pending_prompt = ""
+	_request_timer.stop()
 	sketch_ready.emit(prompt, null, "Word Prompt")

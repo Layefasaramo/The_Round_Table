@@ -47,6 +47,19 @@ client must use `wss://`, not `ws://`.
 5. Copy the generated onrender.com hostname into the client as a `wss://` URL.
 6. Keep the service running; the WebSocket game server is not a static site.
 
+### Cloudflare Sketch generation
+
+The Docker build intentionally excludes `key.cfg`. For Render/headless image
+generation, add these service environment variables in Render instead:
+
+    CF_ACCOUNT_ID=<Cloudflare account id>
+    CF_AI_TOKEN=<Cloudflare Workers AI token>
+
+`CF_API_TOKEN` is also accepted as a compatibility name for the token. The
+server logs a diagnostic when either value is missing, when Cloudflare returns
+an error, when the request times out, or when the response cannot be decoded.
+Never commit `key.cfg` or put a Cloudflare token in the Web export.
+
 ## Export the Web client
 
 The checked-in Web preset disables thread support and excludes key.cfg:
@@ -59,4 +72,7 @@ directory to itch.io as an HTML game. The exported client must connect to the
 deployed wss:// server.
 
 Do not include key.cfg in a public export. Anything shipped in a WebGL bundle
-is visible to players.
+is visible to players. Direct Cloudflare calls from a WebGL client can also be
+blocked by browser CORS policy; production image generation should run from
+the headless server or through a server-side proxy rather than exposing a
+Cloudflare token to itch.io players.
