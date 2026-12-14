@@ -11,14 +11,14 @@ config_version=5
 [application]
 
 config/name="The Round Table"
-run/main_scene="uid://13oaox5ac5kr"
+run/main_scene="res://lobby.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
 [autoload]
 
-Network="*uid://d24gsbwtnmbbf"
-SoundFx="*uid://bcohqieps0hx0"
+Network="*res://Network.gd"
+SoundFx="*res://SoundFX.gd"
 
 [display]
 
