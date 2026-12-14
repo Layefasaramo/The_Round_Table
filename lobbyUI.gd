@@ -47,6 +47,7 @@ var name_input: LineEdit
 var ip_input: LineEdit
 
 var selected_game := "trivia"
+var _is_room_leader := false
 
 func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -125,18 +126,18 @@ func _build_ui() -> void:
 	var title_box := VBoxContainer.new()
 	title_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	title_box.add_theme_constant_override("separation", 1)
-	_set_rect_anchors(title_box, 0.25, 0.01, 0.75, 0.115)
+	_set_rect_anchors(title_box, 0.18, 0.01, 0.82, 0.12)
 	root.add_child(title_box)
 
 	header_title_label = Label.new()
 	header_title_label.text = "A Round Table"
 	header_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header_title_label.add_theme_font_size_override("font_size", 32)
+	header_title_label.add_theme_font_size_override("font_size", 36)
 	header_title_label.add_theme_color_override("font_color", COL_CREAM_CARD)
 	title_box.add_child(header_title_label)
 
 	header_sub_label = Label.new()
-	header_sub_label.text = "Gather 'round the digital table."
+	header_sub_label.text = "Choose a game, take a seat, and play."
 	header_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header_sub_label.add_theme_font_size_override("font_size", 14)
 	header_sub_label.add_theme_color_override("font_color", COL_CREAM)
@@ -144,7 +145,7 @@ func _build_ui() -> void:
 
 	# --- CENTRAL TABLE ARTWORK STAGE ---
 	var stage := Control.new()
-	_set_rect_anchors(stage, 0.22, 0.11, 0.78, 0.865)
+	_set_rect_anchors(stage, 0.16, 0.12, 0.84, 0.85)
 	root.add_child(stage)
 
 	if ResourceLoader.exists(TABLE_IMAGE_PATH):
@@ -268,19 +269,19 @@ func _build_ui() -> void:
 	left_seats_vbox = VBoxContainer.new()
 	left_seats_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	left_seats_vbox.add_theme_constant_override("separation", 14)
-	_set_rect_anchors(left_seats_vbox, 0.14, 0.25, 0.28, 0.80)
+	_set_rect_anchors(left_seats_vbox, 0.02, 0.25, 0.18, 0.80)
 	root.add_child(left_seats_vbox)
 
 	right_seats_vbox = VBoxContainer.new()
 	right_seats_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	right_seats_vbox.add_theme_constant_override("separation", 14)
-	_set_rect_anchors(right_seats_vbox, 0.72, 0.25, 0.86, 0.80)
+	_set_rect_anchors(right_seats_vbox, 0.82, 0.25, 0.98, 0.80)
 	root.add_child(right_seats_vbox)
 
 	# --- BOTTOM HOST / JOIN BAR ---
 	var seat_bar := PanelContainer.new()
 	seat_bar.add_theme_stylebox_override("panel", _make_box(COL_CREAM, 14, COL_WOOD_DARK, 2, 12, 6))
-	_set_rect_anchors(seat_bar, 0.14, 0.87, 0.86, 0.945)
+	_set_rect_anchors(seat_bar, 0.10, 0.87, 0.90, 0.945)
 	root.add_child(seat_bar)
 
 	var bar_hbox := HBoxContainer.new()
@@ -294,9 +295,9 @@ func _build_ui() -> void:
 	bar_hbox.add_child(name_input)
 
 	ip_input = LineEdit.new()
-	ip_input.text = "127.0.0.1"
+	ip_input.text = ""
 	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_line_edit(ip_input, "Host IP")
+	_style_line_edit(ip_input, "wss://your-app.up.railway.app")
 	bar_hbox.add_child(ip_input)
 
 	host_btn = Button.new()
@@ -307,9 +308,11 @@ func _build_ui() -> void:
 	host_btn.add_theme_color_override("font_color", COL_INK)
 	host_btn.pressed.connect(func(): host_requested.emit(name_input.text.strip_edges()))
 	bar_hbox.add_child(host_btn)
+	host_btn.visible = false
+	host_btn.disabled = true
 
 	join_seat_btn = Button.new()
-	join_seat_btn.text = "Join Seat"
+	join_seat_btn.text = "Join Table"
 	join_seat_btn.custom_minimum_size = Vector2(102, 32)
 	join_seat_btn.add_theme_stylebox_override("normal", _make_box(COL_TEAL, 10, COL_WOOD_DARK, 2, 10, 3))
 	join_seat_btn.add_theme_stylebox_override("hover", _make_box(COL_TEAL.lightened(0.12), 10, COL_WOOD_DARK, 2, 10, 3))
@@ -322,7 +325,7 @@ func _build_ui() -> void:
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_label.add_theme_font_size_override("font_size", 13)
 	status_label.add_theme_color_override("font_color", COL_CREAM)
-	_set_rect_anchors(status_label, 0.14, 0.95, 0.86, 0.99)
+	_set_rect_anchors(status_label, 0.08, 0.95, 0.92, 0.99)
 	root.add_child(status_label)
 
 func _refresh_mode_buttons() -> void:
@@ -391,7 +394,7 @@ func set_room_info(ip_text: String, _hint_text: String = "") -> void:
 		room_ip_label.text = ip_text
 
 func set_connection_state(connected: bool, is_host: bool) -> void:
-	start_game_btn.visible = (not connected) or is_host
+	start_game_btn.visible = is_host
 	start_game_btn.disabled = not (connected and is_host)
 	if host_btn != null:
 		host_btn.disabled = connected
@@ -407,6 +410,14 @@ func set_connection_state(connected: bool, is_host: bool) -> void:
 func set_status(message: String) -> void:
 	if status_label != null:
 		status_label.text = message
+
+func set_room_leader(is_leader: bool) -> void:
+	_is_room_leader = is_leader
+	for button in [trivia_btn, sketch_btn, word_btn]:
+		if button != null:
+			button.disabled = not is_leader
+	if start_game_btn != null:
+		start_game_btn.visible = is_leader
 
 func update_players(players: Dictionary, host_id: int = 1) -> void:
 	for child in left_seats_vbox.get_children():
@@ -424,7 +435,7 @@ func update_players(players: Dictionary, host_id: int = 1) -> void:
 			continue
 		var p: Dictionary = p_var
 		var pid := int(id)
-		var is_host := (pid == host_id or pid == 1)
+		var is_host := pid == host_id
 		var p_name := str(p.get("name", "Player")).strip_edges()
 		var initial := p_name.left(1).to_upper() if not p_name.is_empty() else "P"
 		initials.append(initial)
@@ -444,7 +455,7 @@ func update_players(players: Dictionary, host_id: int = 1) -> void:
 		left_seats_vbox.add_child(_make_seat_card("Seat 1", "Host", COL_CORAL, true))
 		right_seats_vbox.add_child(_make_seat_card("Seat 2", "Open", COL_TEAL, false))
 
-func reset_lobby(local_ip: String = "127.0.0.1") -> void:
+func reset_lobby(local_ip: String = "") -> void:
 	selected_game = "trivia"
 	_refresh_mode_buttons()
 

@@ -14,6 +14,11 @@ func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var cmdline_args := OS.get_cmdline_user_args()
+	if "--server" in cmdline_args or DisplayServer.get_name() == "headless":
+		Network.start_dedicated_server()
+		return
+	SoundFx.play_bgm()
 
 	var old_vbox := get_node_or_null("VBoxContainer") as Control
 	if old_vbox != null:
@@ -33,6 +38,8 @@ func _ready() -> void:
 
 	if Network.has_signal("players_updated") and not Network.players_updated.is_connected(_refresh_players):
 		Network.players_updated.connect(_refresh_players)
+	if Network.has_signal("room_state_updated") and not Network.room_state_updated.is_connected(_sync_ui_role_state):
+		Network.room_state_updated.connect(_sync_ui_role_state)
 	if Network.has_signal("connection_status_changed") and not Network.connection_status_changed.is_connected(_on_status_changed):
 		Network.connection_status_changed.connect(_on_status_changed)
 	if Network.has_signal("connection_succeeded") and not Network.connection_succeeded.is_connected(_on_connection_succeeded):
@@ -40,11 +47,8 @@ func _ready() -> void:
 	if Network.has_signal("connection_failed") and not Network.connection_failed.is_connected(_on_connection_failed):
 		Network.connection_failed.connect(_on_connection_failed)
 
-	var local_ip: String = _get_local_ip_address()
 	ui.set_status("")
-	ui.set_room_info(local_ip, "")
-	if ui.ip_input != null:
-		ui.ip_input.text = local_ip
+	ui.set_room_info("", "")
 	_sync_ui_role_state()
 	_refresh_players()
 
@@ -88,23 +92,22 @@ func _on_toggle_high_scores() -> void:
 	if score_modal.visible:
 		score_modal.visible = false
 	else:
-		score_modal.refresh_scores(Network.get_lobby_scores(), bool(Network.is_active_host()))
+		score_modal.refresh_scores(Network.get_lobby_scores(), Network.is_room_leader())
 		score_modal.visible = true
 
 func _on_reset_scores_requested() -> void:
-	if bool(Network.is_active_host()):
+	if Network.is_room_leader():
 		if Network.has_method("reset_all_scores"):
-			Network.reset_all_scores()
-		elif Network.has_method("request_reset_scores_rpc"):
 			Network.request_reset_scores_rpc.rpc_id(1)
 	if score_modal != null:
-		score_modal.refresh_scores(Network.get_lobby_scores(), bool(Network.is_active_host()))
+		score_modal.refresh_scores(Network.get_lobby_scores(), Network.is_room_leader())
 
 func _sync_ui_role_state() -> void:
-	var hosting: bool = Network.is_active_host()
-	var connected: bool = hosting or Network.is_active_client()
-	_is_hosting = hosting
-	ui.set_connection_state(connected, hosting)
+	var is_leader := Network.is_room_leader()
+	var connected := Network.is_active_client()
+	_is_hosting = is_leader
+	ui.set_connection_state(connected, is_leader)
+	ui.set_room_leader(is_leader)
 	if ui.host_btn != null:
 		ui.host_btn.disabled = connected
 	if ui.join_seat_btn != null:
@@ -126,28 +129,41 @@ func _on_connection_failed() -> void:
 	_refresh_players()
 
 func _on_host_requested(player_name: String) -> void:
+	SoundFx.play_bgm()
 	var res_var: Variant = Network.host_game(player_name)
 	_sync_ui_role_state()
 	var is_ok: bool = (typeof(res_var) == TYPE_STRING and str(res_var) == "OK") or (typeof(res_var) == TYPE_INT and int(res_var) == OK)
 	if is_ok:
 		var ip: String = _get_local_ip_address()
 		ui.set_room_info(ip, "")
-		ui.set_status("Hosting! Tell friends IP: " + ip)
+		ui.set_status("WebSocket hosting! Tell friends IP: " + ip)
 		_refresh_players()
 	else:
-		ui.set_status(str(res_var))
+		ui.set_status(_network_error_message(int(res_var)))
 
 func _on_join_requested(player_name: String, target_ip: String) -> void:
-	var clean_target: String = target_ip.strip_edges()
-	var ip: String = clean_target if not clean_target.is_empty() else "127.0.0.1"
-	ui.set_room_info(ip, "")
-	var res_var: Variant = Network.join_game(ip, player_name)
+	SoundFx.play_bgm()
+	Network.local_player_name = player_name
+	var server_url := target_ip.strip_edges()
+	ui.set_room_info(server_url, "")
+	var res_var: Variant = Network.join_server(server_url)
 	_sync_ui_role_state()
 	var is_ok: bool = (typeof(res_var) == TYPE_STRING and str(res_var) == "OK") or (typeof(res_var) == TYPE_INT and int(res_var) == OK)
 	if is_ok:
-		ui.set_status("Connecting to %s..." % ip)
+		ui.set_status("Connecting to %s..." % server_url)
 	else:
-		ui.set_status(str(res_var))
+		ui.set_status(_network_error_message(int(res_var)))
+
+func _network_error_message(error_code: int) -> String:
+	match error_code:
+		ERR_UNAVAILABLE:
+			return "Web hosting is unavailable in a browser. Use a desktop host and a public wss:// server for itch.io."
+		ERR_CANT_CREATE:
+			return "Could not create the WebSocket connection. Check the server and port."
+		ERR_CANT_CONNECT:
+			return "Could not connect to the WebSocket server. Check the wss:// URL."
+		_:
+			return "Network error (%d). Check the WebSocket server settings." % error_code
 
 func _on_copy_code_requested() -> void:
 	if ui.room_ip_label != null:
@@ -155,9 +171,10 @@ func _on_copy_code_requested() -> void:
 		ui.set_status("Copied " + ui.room_ip_label.text)
 
 func _on_game_selected(game_id: String) -> void:
+	SoundFx.play_bgm()
+	if not Network.is_room_leader():
+		return
 	selected_game = game_id
-	if bool(Network.is_active_host()):
-		sync_selected_game.rpc(game_id)
 
 @rpc("authority", "call_local", "reliable")
 func sync_selected_game(game_id: String) -> void:
@@ -165,39 +182,21 @@ func sync_selected_game(game_id: String) -> void:
 	ui.set_selected_game(game_id)
 
 func _refresh_players() -> void:
-	ui.update_players(Network.players, 1)
+	if ui == null:
+		return
+	ui.update_players(Network.players, Network.room_leader_id)
 	if score_modal != null and score_modal.visible:
-		score_modal.refresh_scores(Network.get_lobby_scores(), bool(Network.is_active_host()))
+		score_modal.refresh_scores(Network.get_lobby_scores(), Network.is_room_leader())
 
 func _on_start_game_requested(game_id: String) -> void:
-	if not bool(Network.is_active_host()):
-		ui.set_status("Only the host can start the game.")
+	SoundFx.play_bgm()
+	if not Network.is_room_leader():
+		ui.set_status("Only the room leader can start the game.")
 		return
 	if Network.players.size() < 2:
 		ui.set_status("Wait for at least 2 players to join!")
 		return
-
-	selected_game = game_id
-	if selected_game == "sketch" and ResourceLoader.exists(SKETCH_SCENE_PATH):
-		if Network.has_method("start_minigame"):
-			Network.start_minigame(SKETCH_SCENE_PATH)
-		else:
-			launch_game_rpc.rpc(SKETCH_SCENE_PATH)
-	elif (selected_game == "word" or selected_game == "word_scramble") and ResourceLoader.exists(WORD_SCRAMBLE_SCENE_PATH):
-		if Network.has_method("start_minigame"):
-			Network.start_minigame(WORD_SCRAMBLE_SCENE_PATH)
-		else:
-			launch_game_rpc.rpc(WORD_SCRAMBLE_SCENE_PATH)
-	else:
-		if Network.has_method("start_minigame"):
-			Network.start_minigame(TRIVIA_SCENE_PATH)
-		else:
-			launch_game_rpc.rpc(TRIVIA_SCENE_PATH)
-
-@rpc("authority", "call_local", "reliable")
-func launch_game_rpc(scene_path: String) -> void:
-	if ResourceLoader.exists(scene_path):
-		get_tree().change_scene_to_file(scene_path)
+	Network.request_start_game.rpc_id(1, game_id)
 
 func _get_local_ip_address() -> String:
 	for addr in IP.get_local_addresses():

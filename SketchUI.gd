@@ -1,7 +1,7 @@
 extends Control
 class_name SketchUI
 
-signal generate_sketch_requested(prompt_text: String, duration_sec: int)
+signal deal_prompt_requested(prompt_text: String, duration_sec: int)
 signal reveal_scores_requested()
 signal next_round_requested()
 signal finish_game_requested()
@@ -33,14 +33,13 @@ var prompt_pill_label: Label
 var timer_pill_label: Label
 var status_label: Label
 
-var ref_texture_rect: TextureRect
-var word_fallback_label: Label
+var prompt_card_label: Label
 var draw_surface: _SketchCanvasControl
 
 var host_controls_row: HBoxContainer
 var prompt_input: LineEdit
 var duration_spin: SpinBox
-var generate_btn: Button
+var deal_prompt_btn: Button
 var reveal_btn: Button
 
 var back_lobby_btn: Button
@@ -86,7 +85,7 @@ func _build_ui() -> void:
 	header.add_child(title_label)
 
 	subtitle_label = Label.new()
-	subtitle_label.text = "Host calls a prompt — draw closest to win."
+	subtitle_label.text = "Host deals a prompt. Everyone draws."
 	subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle_label.add_theme_font_size_override("font_size", 13)
 	subtitle_label.add_theme_color_override("font_color", COL_CREAM_SOFT)
@@ -136,7 +135,7 @@ func _build_ui() -> void:
 	ref_card.add_child(ref_vbox)
 
 	var ref_cap := Label.new()
-	ref_cap.text = "Target Sketch"
+	ref_cap.text = "Your Prompt"
 	ref_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ref_cap.add_theme_font_size_override("font_size", 13)
 	ref_cap.add_theme_color_override("font_color", COL_MUTED)
@@ -148,22 +147,15 @@ func _build_ui() -> void:
 	ref_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ref_vbox.add_child(ref_box)
 
-	ref_texture_rect = TextureRect.new()
-	ref_texture_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	ref_texture_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ref_texture_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	ref_box.add_child(ref_texture_rect)
-
-	word_fallback_label = Label.new()
-	word_fallback_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	word_fallback_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	word_fallback_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	word_fallback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	word_fallback_label.add_theme_font_size_override("font_size", 22)
-	word_fallback_label.add_theme_color_override("font_color", COL_INK)
-	word_fallback_label.text = 'sketch "..."'
-	word_fallback_label.visible = false
-	ref_box.add_child(word_fallback_label)
+	prompt_card_label = Label.new()
+	prompt_card_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	prompt_card_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_card_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	prompt_card_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt_card_label.add_theme_font_size_override("font_size", 22)
+	prompt_card_label.add_theme_color_override("font_color", COL_INK)
+	prompt_card_label.text = "Waiting for prompt"
+	ref_box.add_child(prompt_card_label)
 
 	# Drawing Canvas Card
 	var draw_card := PanelContainer.new()
@@ -229,7 +221,7 @@ func _build_ui() -> void:
 
 	prompt_input = LineEdit.new()
 	prompt_input.custom_minimum_size = Vector2(220, 36)
-	_style_line_edit(prompt_input, "Type prompt (e.g. tiger, guitar, rocket)...")
+	_style_line_edit(prompt_input, "Type a word or phrase...")
 	host_controls_row.add_child(prompt_input)
 
 	duration_spin = SpinBox.new()
@@ -240,9 +232,9 @@ func _build_ui() -> void:
 	duration_spin.custom_minimum_size = Vector2(72, 36)
 	host_controls_row.add_child(duration_spin)
 
-	generate_btn = _make_pill_button("Generate Sketch", COL_GOLD, COL_INK, 13)
-	generate_btn.pressed.connect(_on_generate_pressed)
-	host_controls_row.add_child(generate_btn)
+	deal_prompt_btn = _make_pill_button("Deal Prompt", COL_GOLD, COL_INK, 13)
+	deal_prompt_btn.pressed.connect(_on_deal_prompt_pressed)
+	host_controls_row.add_child(deal_prompt_btn)
 
 	reveal_btn = _make_pill_button("Reveal & Score", COL_TEAL, Color.WHITE, 13)
 	reveal_btn.pressed.connect(func(): reveal_scores_requested.emit())
@@ -288,7 +280,7 @@ func _build_ui() -> void:
 	reveal_overlay.add_child(rev_vbox)
 
 	var rev_title := Label.new()
-	rev_title.text = "Round Reveal — Vote for the Best Sketch!"
+	rev_title.text = "Round Reveal — Vote for the Best Drawing"
 	rev_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rev_title.add_theme_font_size_override("font_size", 20)
 	rev_title.add_theme_color_override("font_color", COL_CREAM_CARD)
@@ -361,17 +353,17 @@ func _style_line_edit(le: LineEdit, placeholder_text: String = "") -> void:
 	le.add_theme_color_override("font_placeholder_color", COL_MUTED)
 	le.add_theme_color_override("caret_color", Color("#111111"))
 
-func _on_generate_pressed() -> void:
+func _on_deal_prompt_pressed() -> void:
 	var txt := prompt_input.text.strip_edges()
 	var dur := int(duration_spin.value)
-	generate_sketch_requested.emit(txt, dur)
+	deal_prompt_requested.emit(txt, dur)
 
 func configure_for_host(is_host: bool) -> void:
 	host_controls_row.visible = is_host
 	next_round_btn.visible = is_host
 
-func set_prompt_info(prompt_text: String, source_label: String) -> void:
-	prompt_pill_label.text = "Prompt: %s (%s)" % [prompt_text, source_label]
+func set_prompt_info(prompt_text: String, _source_label: String) -> void:
+	prompt_pill_label.text = "Prompt: %s" % prompt_text
 
 func set_timer(seconds_left: float) -> void:
 	timer_pill_label.text = "%ds" % int(ceil(maxf(0.0, seconds_left)))
@@ -379,22 +371,11 @@ func set_timer(seconds_left: float) -> void:
 func set_status(msg: String) -> void:
 	status_label.text = msg
 
-func set_reference_image(img: Image, word_prompt: String = "") -> void:
-	if img == null or img.is_empty():
-		ref_texture_rect.visible = false
-		ref_texture_rect.texture = null
-		if word_fallback_label != null:
-			word_fallback_label.visible = true
-			var clean_word := word_prompt.strip_edges()
-			if clean_word.is_empty():
-				clean_word = "something"
-			word_fallback_label.text = 'sketch "%s"' % clean_word
-		return
-
-	if word_fallback_label != null:
-		word_fallback_label.visible = false
-	ref_texture_rect.visible = true
-	ref_texture_rect.texture = ImageTexture.create_from_image(img)
+func set_prompt_card(prompt_text: String) -> void:
+	var clean_prompt := prompt_text.strip_edges()
+	if clean_prompt.is_empty():
+		clean_prompt = "something"
+	prompt_card_label.text = "Draw: %s" % clean_prompt
 
 func clear_canvas() -> void:
 	if draw_surface != null:
@@ -601,23 +582,29 @@ class _SketchCanvasControl extends Control:
 		if event is InputEventMouseButton:
 			var mb := event as InputEventMouseButton
 			if mb.button_index == MOUSE_BUTTON_LEFT:
-				if mb.pressed:
-					_active_stroke = {
-						"color": brush_color,
-						"width": brush_width,
-						"points": PackedVector2Array([mb.position])
-					}
-					_strokes.append(_active_stroke)
-					queue_redraw()
-				else:
-					_active_stroke = {}
-		elif event is InputEventMouseMotion and not _active_stroke.is_empty():
-			var mm := event as InputEventMouseMotion
+				_handle_pointer(mb.position, mb.pressed)
+		elif event is InputEventScreenTouch:
+			var touch := event as InputEventScreenTouch
+			_handle_pointer(touch.position, touch.pressed)
+		elif (event is InputEventMouseMotion or event is InputEventScreenDrag) and not _active_stroke.is_empty():
+			var pointer_position: Vector2 = event.position
 			var pts: PackedVector2Array = _active_stroke["points"]
-			if pts.is_empty() or pts[pts.size() - 1].distance_to(mm.position) >= 2.0:
-				pts.append(mm.position)
+			if pts.is_empty() or pts[pts.size() - 1].distance_to(pointer_position) >= 2.0:
+				pts.append(pointer_position)
 				_active_stroke["points"] = pts
 				queue_redraw()
+
+	func _handle_pointer(pointer_position: Vector2, pressed: bool) -> void:
+		if pressed:
+			_active_stroke = {
+				"color": brush_color,
+				"width": brush_width,
+				"points": PackedVector2Array([pointer_position])
+			}
+			_strokes.append(_active_stroke)
+			queue_redraw()
+		else:
+			_active_stroke = {}
 
 	func _draw() -> void:
 		for s in _strokes:

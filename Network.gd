@@ -1,15 +1,23 @@
 extends Node
 
 signal players_updated()
+signal room_state_updated()
 signal connection_status_changed(status_text: String)
+signal server_disconnected()
 
-const DEFAULT_PORT := 8910
-const MAX_CLIENTS := 7
+const DEFAULT_PORT := 8080
+const MAX_PLAYERS := 8
+const LOBBY_SCENE_PATH := "res://lobby.tscn"
+const TRIVIA_SCENE_PATH := "res://Trivia.tscn"
+const SKETCH_SCENE_PATH := "res://Sketch.tscn"
+const WORD_SCRAMBLE_SCENE_PATH := "res://WordScramble.tscn"
 
-var peer: ENetMultiplayerPeer = null
-var players := {} # peer_id (int) -> { "name": String, "score": int, "trivia_score": int, "sketch_score": int, "word_score": int }
+var peer: MultiplayerPeer = null
+var is_dedicated_server := false
+var room_leader_id: int = 0
+var players: Dictionary = {}
 var session_scores: Dictionary = {}
-var selected_game_scene := "res://Trivia.tscn"
+var selected_game_scene := TRIVIA_SCENE_PATH
 var local_player_name := "Player"
 
 func _ready() -> void:
@@ -21,17 +29,74 @@ func _ready() -> void:
 		multiplayer.connected_to_server.connect(_on_connected_to_server)
 	if not multiplayer.connection_failed.is_connected(_on_connection_failed):
 		multiplayer.connection_failed.connect(_on_connection_failed)
+	if not multiplayer.server_disconnected.is_connected(_on_server_disconnected):
+		multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 func is_active_host() -> bool:
-	return peer != null and multiplayer.multiplayer_peer == peer and multiplayer.is_server()
+	return is_dedicated_server and peer != null and multiplayer.multiplayer_peer == peer and multiplayer.is_server()
 
 func is_active_client() -> bool:
-	return peer != null and multiplayer.multiplayer_peer == peer and not multiplayer.is_server()
+	return not is_dedicated_server and peer != null and multiplayer.multiplayer_peer == peer and not multiplayer.is_server()
+
+func is_room_leader() -> bool:
+	return is_active_client() and multiplayer.get_unique_id() == room_leader_id
 
 func get_lobby_scores() -> Dictionary:
-	if not players.is_empty():
-		return players
-	return session_scores
+	return players if not players.is_empty() else session_scores
+
+func start_dedicated_server() -> int:
+	if is_active_host():
+		return OK
+	reset_network(false)
+	var port_text := OS.get_environment("PORT").strip_edges()
+	var port := int(port_text) if port_text.is_valid_int() else DEFAULT_PORT
+	port = clampi(port, 1, 65535)
+
+	var server_peer := WebSocketMultiplayerPeer.new()
+	var err := server_peer.create_server(port, "0.0.0.0")
+	if err != OK:
+		connection_status_changed.emit("Dedicated server failed to listen on port %d (error %d)." % [port, err])
+		return err
+
+	peer = server_peer
+	is_dedicated_server = true
+	room_leader_id = 0
+	multiplayer.multiplayer_peer = peer
+	print("SERVER_READY listening on 0.0.0.0:%d" % port)
+	connection_status_changed.emit("Dedicated server ready on port %d." % port)
+	return OK
+
+func join_server(server_url: String) -> int:
+	reset_network(true)
+	var url := server_url.strip_edges()
+	if url.is_empty():
+		connection_status_changed.emit("Enter the public WebSocket server URL.")
+		return ERR_INVALID_PARAMETER
+	if not url.begins_with("ws://") and not url.begins_with("wss://"):
+		url = "wss://" + url
+
+	local_player_name = local_player_name.strip_edges()
+	if local_player_name.is_empty():
+		local_player_name = "Player"
+	var client_peer := WebSocketMultiplayerPeer.new()
+	var err := client_peer.create_client(url)
+	if err != OK:
+		connection_status_changed.emit("Could not start connection to %s (error %d)." % [url, err])
+		return err
+
+	peer = client_peer
+	is_dedicated_server = false
+	multiplayer.multiplayer_peer = peer
+	connection_status_changed.emit("Connecting to %s..." % url)
+	return OK
+
+func host_game(_player_name: String, _port: int = DEFAULT_PORT) -> int:
+	connection_status_changed.emit("Use the deployed dedicated server to host this web game.")
+	return ERR_UNAVAILABLE
+
+func join_game(address: String, player_name: String, _port: int = DEFAULT_PORT) -> int:
+	local_player_name = player_name
+	return join_server(address)
 
 func _saved_player_entry(player_name: String) -> Dictionary:
 	var clean_name := player_name.strip_edges().to_lower()
@@ -44,7 +109,7 @@ func _saved_player_entry(player_name: String) -> Dictionary:
 	return {}
 
 func normalize_player_entry(entry: Dictionary, fallback_name: String = "Player") -> Dictionary:
-	var out: Dictionary = entry.duplicate(true)
+	var out := entry.duplicate(true)
 	var clean_name := str(out.get("name", fallback_name)).strip_edges()
 	if clean_name.is_empty():
 		clean_name = fallback_name
@@ -56,49 +121,35 @@ func normalize_player_entry(entry: Dictionary, fallback_name: String = "Player")
 	out["score"] = maxi(int(out.get("score", 0)), summed)
 	return out
 
-func host_game(player_name: String, port: int = DEFAULT_PORT) -> int:
-	reset_network(true)
-	local_player_name = player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Host"
-
-	var net := ENetMultiplayerPeer.new()
-	var err := net.create_server(port, MAX_CLIENTS)
-	if err != OK:
-		connection_status_changed.emit("Failed to host on port %d (err %d)" % [port, err])
-		return err
-
-	peer = net
-	multiplayer.multiplayer_peer = peer
-	var saved_host := _saved_player_entry(local_player_name)
-	if saved_host.is_empty():
-		saved_host = { "name": local_player_name }
-	players[1] = normalize_player_entry(saved_host, local_player_name)
-	connection_status_changed.emit("Hosting on port %d" % port)
-	players_updated.emit()
-	return OK
-
-func join_game(address: String, player_name: String, port: int = DEFAULT_PORT) -> int:
-	reset_network(true)
-	var clean_addr := address.strip_edges()
-	if clean_addr.is_empty():
-		clean_addr = "127.0.0.1"
-	local_player_name = player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Guest"
-
-	var net := ENetMultiplayerPeer.new()
-	var err := net.create_client(clean_addr, port)
-	if err != OK:
-		connection_status_changed.emit("Could not start client to %s:%d" % [clean_addr, port])
-		return err
-
-	peer = net
-	multiplayer.multiplayer_peer = peer
-	connection_status_changed.emit("Connecting to %s:%d..." % [clean_addr, port])
-	return OK
-
 func start_minigame(scene_path: String) -> void:
-	if not is_active_host():
+	if not is_active_host() or scene_path not in [TRIVIA_SCENE_PATH, SKETCH_SCENE_PATH, WORD_SCRAMBLE_SCENE_PATH]:
 		return
 	selected_game_scene = scene_path
 	_rpc_load_minigame.rpc(scene_path)
+
+@rpc("any_peer", "reliable")
+func request_start_game(game_id: String) -> void:
+	if not is_active_host() or multiplayer.get_remote_sender_id() != room_leader_id:
+		return
+	var scene_path := TRIVIA_SCENE_PATH
+	if game_id == "sketch":
+		scene_path = SKETCH_SCENE_PATH
+	elif game_id == "word" or game_id == "word_scramble":
+		scene_path = WORD_SCRAMBLE_SCENE_PATH
+	if players.size() < 2:
+		return
+	start_minigame(scene_path)
+
+@rpc("any_peer", "reliable")
+func request_return_to_lobby() -> void:
+	if not is_active_host() or multiplayer.get_remote_sender_id() != room_leader_id:
+		return
+	_rpc_load_minigame.rpc(LOBBY_SCENE_PATH)
+
+@rpc("any_peer", "reliable")
+func request_reset_scores_rpc() -> void:
+	if is_active_host() and multiplayer.get_remote_sender_id() == room_leader_id:
+		reset_all_scores()
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_load_minigame(scene_path: String) -> void:
@@ -106,105 +157,113 @@ func _rpc_load_minigame(scene_path: String) -> void:
 		get_tree().change_scene_to_file(scene_path)
 
 func _on_connected_to_server() -> void:
-	var my_id := multiplayer.get_unique_id()
-	connection_status_changed.emit("Connected (ID %d)" % my_id)
+	connection_status_changed.emit("Connected to the game server.")
 	register_player_rpc.rpc_id(1, local_player_name)
 
 func _on_connection_failed() -> void:
-	connection_status_changed.emit("Connection failed.")
-	reset_network()
+	connection_status_changed.emit("Connection failed. Check the wss:// URL and server status.")
+	reset_network(true)
+
+func _on_server_disconnected() -> void:
+	connection_status_changed.emit("Disconnected from the game server.")
+	reset_network(true)
+	server_disconnected.emit()
 
 func _on_peer_connected(id: int) -> void:
 	if not is_active_host():
 		return
-	if not players.has(id):
-		players[id] = normalize_player_entry({ "name": "Player %d" % id }, "Player %d" % id)
-	sync_players.rpc(players)
-	players_updated.emit()
+	if players.size() >= MAX_PLAYERS:
+		peer.disconnect_peer(id, true)
+		return
+	_sync_room_state()
 
 func _on_peer_disconnected(id: int) -> void:
 	if not is_active_host():
 		return
 	players.erase(id)
 	players.erase(str(id))
-	sync_players.rpc(players)
-	players_updated.emit()
+	_assign_room_leader()
+	_sync_room_state()
 
 @rpc("any_peer", "reliable")
 func register_player_rpc(p_name: String) -> void:
 	if not is_active_host():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
-	if sender_id == 0:
-		sender_id = 1
+	if sender_id <= 1:
+		return
+	if not players.has(sender_id) and players.size() >= MAX_PLAYERS:
+		peer.disconnect_peer(sender_id, true)
+		return
+
 	var clean_name := p_name.strip_edges()
 	if clean_name.is_empty():
 		clean_name = "Player %d" % sender_id
-
-	var existing: Dictionary = players.get(sender_id, players.get(str(sender_id), {}))
-	if existing.is_empty() or str(existing.get("name", "")).begins_with("Player "):
+	var existing: Dictionary = players.get(sender_id, {})
+	if existing.is_empty():
 		var saved_guest := _saved_player_entry(clean_name)
 		if not saved_guest.is_empty():
 			existing = saved_guest
 	existing["name"] = clean_name
 	players[sender_id] = normalize_player_entry(existing, clean_name)
-	sync_players.rpc(players)
-	players_updated.emit()
+	_assign_room_leader()
+	_sync_room_state()
 
-@rpc("authority", "call_local", "reliable")
-func sync_players(updated_players: Dictionary) -> void:
-	var normalized := {}
-	for k in updated_players:
-		var val: Variant = updated_players[k]
-		if typeof(val) == TYPE_DICTIONARY:
-			var key_out: Variant = int(k) if str(k).is_valid_int() else k
-			normalized[key_out] = normalize_player_entry(val)
-	players = normalized
-	players_updated.emit()
-
-func award_game_points(peer_id: Variant, category: String, delta_pts: int) -> void:
-	if delta_pts == 0:
+func _assign_room_leader() -> void:
+	if room_leader_id != 0 and players.has(room_leader_id):
 		return
-	var key: Variant = null
-	if players.has(peer_id):
-		key = peer_id
-	elif str(peer_id).is_valid_int() and players.has(int(peer_id)):
-		key = int(peer_id)
-	elif players.has(str(peer_id)):
-		key = str(peer_id)
-	if key == null:
-		return
+	room_leader_id = 0
+	for key in players.keys():
+		var candidate := int(key)
+		if room_leader_id == 0 or candidate < room_leader_id:
+			room_leader_id = candidate
 
-	var p: Dictionary = normalize_player_entry(players[key])
-	var cat_key := "%s_score" % category.strip_edges().to_lower()
-	if cat_key in ["trivia_score", "sketch_score", "word_score"]:
-		p[cat_key] = maxi(0, int(p.get(cat_key, 0)) + delta_pts)
-	p["score"] = int(p.get("trivia_score", 0)) + int(p.get("sketch_score", 0)) + int(p.get("word_score", 0))
-	players[key] = p
-
-	sync_players.rpc(players)
-	players_updated.emit()
-
-@rpc("any_peer", "reliable")
-func request_reset_scores_rpc() -> void:
+func _sync_room_state() -> void:
 	if not is_active_host():
 		return
-	reset_all_scores()
+	sync_room_state.rpc(players, room_leader_id)
+	players_updated.emit()
+	room_state_updated.emit()
+
+@rpc("authority", "call_local", "reliable")
+func sync_room_state(updated_players: Dictionary, updated_leader_id: int) -> void:
+	var normalized: Dictionary = {}
+	for key in updated_players:
+		if typeof(updated_players[key]) == TYPE_DICTIONARY:
+			normalized[int(key)] = normalize_player_entry(updated_players[key])
+	players = normalized
+	room_leader_id = updated_leader_id
+	players_updated.emit()
+	room_state_updated.emit()
+
+func award_game_points(peer_id: Variant, category: String, delta_pts: int) -> void:
+	if not is_active_host() or delta_pts == 0:
+		return
+	var key: Variant = peer_id
+	if not players.has(key) and str(peer_id).is_valid_int() and players.has(int(peer_id)):
+		key = int(peer_id)
+	if not players.has(key):
+		return
+	var entry := normalize_player_entry(players[key])
+	var category_key := "%s_score" % category.strip_edges().to_lower()
+	if category_key in ["trivia_score", "sketch_score", "word_score"]:
+		entry[category_key] = maxi(0, int(entry.get(category_key, 0)) + delta_pts)
+	entry["score"] = int(entry.get("trivia_score", 0)) + int(entry.get("sketch_score", 0)) + int(entry.get("word_score", 0))
+	players[key] = entry
+	_sync_room_state()
 
 func reset_all_scores() -> void:
-	for pid in players:
-		var p: Dictionary = normalize_player_entry(players[pid])
-		p["trivia_score"] = 0
-		p["sketch_score"] = 0
-		p["word_score"] = 0
-		p["score"] = 0
-		players[pid] = p
+	if not is_active_host():
+		return
+	for key in players:
+		var entry := normalize_player_entry(players[key])
+		entry["trivia_score"] = 0
+		entry["sketch_score"] = 0
+		entry["word_score"] = 0
+		entry["score"] = 0
+		players[key] = entry
 	session_scores = players.duplicate(true)
-
-	if is_active_host():
-		sync_players.rpc(players)
-	else:
-		players_updated.emit()
+	_sync_room_state()
 
 func reset_network(preserve_scores: bool = false) -> void:
 	if preserve_scores and not players.is_empty():
@@ -215,6 +274,9 @@ func reset_network(preserve_scores: bool = false) -> void:
 		multiplayer.multiplayer_peer = null
 	if peer != null:
 		peer.close()
-		peer = null
+	peer = null
+	is_dedicated_server = false
+	room_leader_id = 0
 	players.clear()
 	players_updated.emit()
+	room_state_updated.emit()

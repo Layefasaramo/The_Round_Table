@@ -1,6 +1,5 @@
 ﻿.godot/
 *.import
-export_presets.cfg
 key.cfg
 secrets.cfg
 *.tmp

@@ -29,6 +29,7 @@ const WORD_BANK: Array[Dictionary] = [
 var _round_index: int = 0
 var _time_left: float = ROUND_TIME
 var _round_active: bool = false
+var _countdown_played: bool = false
 var _target_word: String = ""
 var _scrambled_word: String = ""
 
@@ -62,14 +63,17 @@ var _play_again_btn: Button
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
+	SoundFx.play_bgm()
 
 	if Network.has_signal("players_updated") and not Network.players_updated.is_connected(_refresh_scores_ui):
 		Network.players_updated.connect(_refresh_scores_ui)
+	if Network.has_signal("room_state_updated") and not Network.room_state_updated.is_connected(_sync_role_controls):
+		Network.room_state_updated.connect(_sync_role_controls)
 
 	_refresh_scores_ui()
 	_sync_role_controls()
 
-	if bool(Network.is_active_host()):
+	if Network.is_room_leader():
 		_status_label.text = "Type a word above and click Scramble & Deal (or Random Word) for guests to guess."
 	else:
 		_status_label.text = "Waiting for host to provide and scramble a word..."
@@ -80,8 +84,11 @@ func _process(delta: float) -> void:
 
 	_time_left = maxf(0.0, _time_left - delta)
 	_timer_label.text = "Time: %.0fs" % ceil(_time_left)
+	if _time_left <= 10.0 and not _countdown_played:
+		_countdown_played = true
+		SoundFx.play("countdown_10")
 
-	if bool(Network.is_active_host()) and _time_left <= 0.0:
+	if Network.is_dedicated_server() and _time_left <= 0.0:
 		_round_active = false
 		_rpc_round_timeout.rpc(_target_word)
 
@@ -307,7 +314,7 @@ func _build_game_over_overlay() -> void:
 	btn_row.add_child(back_btn)
 
 func _sync_role_controls() -> void:
-	var is_host: bool = bool(Network.is_active_host())
+	var is_host: bool = Network.is_room_leader()
 	if _host_setup_panel != null:
 		_host_setup_panel.visible = is_host
 	if _guess_row != null:
@@ -323,7 +330,7 @@ func _sanitize_word(raw: String) -> String:
 	return cleaned
 
 func _on_deal_custom_word() -> void:
-	if not bool(Network.is_active_host()):
+	if not Network.is_room_leader():
 		return
 
 	var word := _sanitize_word(_custom_word_input.text)
@@ -337,17 +344,24 @@ func _on_deal_custom_word() -> void:
 
 	_custom_word_input.text = ""
 	_custom_hint_input.text = ""
-	_deal_word_to_table(word, hint)
+	request_word_round.rpc_id(1, word, hint)
 
 func _on_deal_random_word() -> void:
-	if not bool(Network.is_active_host()):
+	if not Network.is_room_leader():
 		return
 	var entry: Dictionary = WORD_BANK[randi() % WORD_BANK.size()]
 	var word := _sanitize_word(str(entry.get("word", "TABLE")))
 	var hint := str(entry.get("hint", "Unscramble the letters"))
-	_deal_word_to_table(word, hint)
+	request_word_round.rpc_id(1, word, hint)
+
+@rpc("any_peer", "reliable")
+func request_word_round(word: String, hint: String) -> void:
+	if Network.is_dedicated_server() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
+		_deal_word_to_table(word, hint)
 
 func _deal_word_to_table(word: String, hint: String) -> void:
+	if not Network.is_dedicated_server():
+		return
 	if _round_index >= TOTAL_ROUNDS:
 		_rpc_finish_game.rpc()
 		return
@@ -373,7 +387,7 @@ func _scramble_letters(word: String) -> String:
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_deal_round(round_num: int, word: String, scrambled: String, hint: String, duration: float) -> void:
-	var is_host: bool = bool(Network.is_active_host())
+	var is_host: bool = Network.is_room_leader()
 	_sync_role_controls()
 
 	if _game_over_overlay != null:
@@ -384,6 +398,8 @@ func _rpc_deal_round(round_num: int, word: String, scrambled: String, hint: Stri
 	_scrambled_word = scrambled.to_upper()
 	_time_left = duration
 	_round_active = true
+	_countdown_played = false
+	SoundFx.play("deal")
 
 	_round_label.text = "Round %d / %d" % [_round_index, TOTAL_ROUNDS]
 	_timer_label.text = "Time: %.0fs" % ceil(_time_left)
@@ -401,7 +417,7 @@ func _rpc_deal_round(round_num: int, word: String, scrambled: String, hint: Stri
 		_guess_input.grab_focus()
 
 func _on_submit_pressed() -> void:
-	if bool(Network.is_active_host()) or not _round_active:
+	if Network.is_room_leader() or not _round_active:
 		return
 	var guess := _sanitize_word(_guess_input.text)
 	if guess.is_empty():
@@ -410,7 +426,7 @@ func _on_submit_pressed() -> void:
 
 @rpc("any_peer", "reliable")
 func _rpc_submit_guess(guess: String) -> void:
-	if not bool(Network.is_active_host()) or not _round_active:
+	if not Network.is_dedicated_server() or not _round_active:
 		return
 
 	var sender_id: int = multiplayer.get_remote_sender_id()
@@ -432,10 +448,12 @@ func _rpc_submit_guess(guess: String) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_wrong_guess(bad_guess: String) -> void:
+	SoundFx.play("wrong")
 	_status_label.text = "\"%s\" isn't quite right—try again!" % bad_guess
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_round_won(winner_name: String, word: String, pts: int) -> void:
+	SoundFx.play("correct")
 	_round_active = false
 	_guess_input.editable = false
 	_submit_btn.disabled = true
@@ -444,14 +462,15 @@ func _rpc_round_won(winner_name: String, word: String, pts: int) -> void:
 
 	if _round_index >= TOTAL_ROUNDS:
 		_next_btn.visible = false
-		if bool(Network.is_active_host()):
+		if Network.is_dedicated_server():
 			await get_tree().create_timer(1.4).timeout
 			_rpc_finish_game.rpc()
 	else:
-		_next_btn.visible = bool(Network.is_active_host())
+		_next_btn.visible = Network.is_room_leader()
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_round_timeout(word: String) -> void:
+	SoundFx.play("wrong")
 	_round_active = false
 	_guess_input.editable = false
 	_submit_btn.disabled = true
@@ -459,11 +478,11 @@ func _rpc_round_timeout(word: String) -> void:
 
 	if _round_index >= TOTAL_ROUNDS:
 		_next_btn.visible = false
-		if bool(Network.is_active_host()):
+		if Network.is_dedicated_server():
 			await get_tree().create_timer(1.4).timeout
 			_rpc_finish_game.rpc()
 	else:
-		_next_btn.visible = bool(Network.is_active_host())
+		_next_btn.visible = Network.is_room_leader()
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_finish_game() -> void:
@@ -480,7 +499,7 @@ func _show_game_over_overlay() -> void:
 		return
 
 	if _play_again_btn != null:
-		_play_again_btn.visible = bool(Network.is_active_host())
+		_play_again_btn.visible = Network.is_room_leader()
 
 	for c in _final_standings_vbox.get_children():
 		c.queue_free()
@@ -525,9 +544,14 @@ func _show_game_over_overlay() -> void:
 	_game_over_overlay.visible = true
 
 func _on_play_again_pressed() -> void:
-	if not bool(Network.is_active_host()):
+	if not Network.is_room_leader():
 		return
-	_rpc_reset_set.rpc()
+	request_reset_set.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func request_reset_set() -> void:
+	if Network.is_dedicated_server() and multiplayer.get_remote_sender_id() == Network.room_leader_id:
+		_rpc_reset_set.rpc()
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_reset_set() -> void:
@@ -542,13 +566,13 @@ func _rpc_reset_set() -> void:
 	_next_btn.visible = false
 	if _game_over_overlay != null:
 		_game_over_overlay.visible = false
-	if bool(Network.is_active_host()):
+	if Network.is_room_leader():
 		_status_label.text = "New set ready! Type a word above and click Scramble & Deal."
 	else:
 		_status_label.text = "Waiting for host to deal the first word of the new set..."
 
 func _on_next_word_pressed() -> void:
-	if not bool(Network.is_active_host()):
+	if not Network.is_room_leader():
 		return
 	_status_label.text = "Enter a new word above and click Scramble & Deal (or Random Word)."
 	_next_btn.visible = false
@@ -556,17 +580,8 @@ func _on_next_word_pressed() -> void:
 		_custom_word_input.grab_focus()
 
 func _on_back_to_lobby() -> void:
-	if bool(Network.is_active_host()):
-		_rpc_return_all_to_lobby.rpc()
-	elif ResourceLoader.exists(LOBBY_SCENE_PATH):
-		Network.reset_network(true)
-		get_tree().change_scene_to_file(LOBBY_SCENE_PATH)
-
-@rpc("authority", "call_local", "reliable")
-func _rpc_return_all_to_lobby() -> void:
-	Network.reset_network(true)
-	if ResourceLoader.exists(LOBBY_SCENE_PATH):
-		get_tree().change_scene_to_file(LOBBY_SCENE_PATH)
+	if Network.is_room_leader():
+		Network.request_return_to_lobby.rpc_id(1)
 
 func _refresh_scores_ui() -> void:
 	if _scores_list == null:
