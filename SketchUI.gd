@@ -88,7 +88,7 @@ func _build_ui() -> void:
 	header.add_child(title_label)
 
 	subtitle_label = Label.new()
-	subtitle_label.text = "Host deals a prompt. Everyone draws."
+	subtitle_label.text = "Choose a word. Everyone draws."
 	subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle_label.add_theme_font_size_override("font_size", 13)
 	subtitle_label.add_theme_color_override("font_color", COL_CREAM_SOFT)
@@ -104,7 +104,7 @@ func _build_ui() -> void:
 	pills.add_child(p_pill)
 
 	prompt_pill_label = Label.new()
-	prompt_pill_label.text = "Prompt: Waiting..."
+	prompt_pill_label.text = "Waiting..."
 	prompt_pill_label.add_theme_font_size_override("font_size", 13)
 	prompt_pill_label.add_theme_color_override("font_color", COL_INK)
 	p_pill.add_child(prompt_pill_label)
@@ -138,7 +138,7 @@ func _build_ui() -> void:
 	ref_card.add_child(ref_vbox)
 
 	var ref_cap := Label.new()
-	ref_cap.text = "Your Prompt"
+	ref_cap.text = "Draw This"
 	ref_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ref_cap.add_theme_font_size_override("font_size", 13)
 	ref_cap.add_theme_color_override("font_color", COL_MUTED)
@@ -243,7 +243,7 @@ func _build_ui() -> void:
 	duration_spin.custom_minimum_size = Vector2(72, 36)
 	host_controls_row.add_child(duration_spin)
 
-	deal_prompt_btn = _make_pill_button("Deal Prompt", COL_GOLD, COL_INK, 13)
+	deal_prompt_btn = _make_pill_button("Generate Image", COL_GOLD, COL_INK, 13)
 	deal_prompt_btn.pressed.connect(_on_deal_prompt_pressed)
 	host_controls_row.add_child(deal_prompt_btn)
 
@@ -266,7 +266,7 @@ func _build_ui() -> void:
 	back_lobby_btn.pressed.connect(func(): return_lobby_requested.emit())
 	footer_row.add_child(back_lobby_btn)
 
-	next_round_btn = _make_pill_button("New Prompt", COL_CORAL, Color.WHITE, 13)
+	next_round_btn = _make_pill_button("New Round", COL_CORAL, Color.WHITE, 13)
 	next_round_btn.pressed.connect(func(): next_round_requested.emit())
 	footer_row.add_child(next_round_btn)
 
@@ -375,10 +375,10 @@ func configure_for_host(is_host: bool) -> void:
 	next_round_btn.visible = is_host
 
 func set_prompt_info(prompt_text: String, _source_label: String) -> void:
-	var source := _source_label.strip_edges()
-	if source.is_empty():
-		source = "Word Prompt"
-	prompt_pill_label.text = "Prompt: %s · %s" % [prompt_text, source]
+	var clean_prompt := prompt_text.strip_edges()
+	if clean_prompt.is_empty():
+		clean_prompt = "Waiting..."
+	prompt_pill_label.text = clean_prompt
 
 func set_timer(seconds_left: float) -> void:
 	timer_pill_label.text = "%ds" % int(ceil(maxf(0.0, seconds_left)))
@@ -400,7 +400,12 @@ func set_prompt_image(image: Image, prompt_text: String, source_label: String) -
 		prompt_image.texture = null
 		prompt_image.visible = false
 		prompt_card_label.visible = true
-		set_prompt_card(prompt_text)
+		if source_label.strip_edges() == "Loading":
+			prompt_card_label.text = "Loading..."
+		elif source_label.strip_edges() == "Waiting":
+			prompt_card_label.text = "Waiting..."
+		else:
+			set_prompt_card(prompt_text)
 		return
 	prompt_image.texture = ImageTexture.create_from_image(image)
 	prompt_image.visible = true

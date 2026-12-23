@@ -4,6 +4,8 @@ signal players_updated()
 signal room_state_updated()
 signal connection_status_changed(status_text: String)
 signal server_disconnected()
+signal sketch_round_synced(word: String, duration: float)
+signal sketch_image_synced(word: String, image_bytes: PackedByteArray)
 
 const DEFAULT_PORT := 8080
 const MAX_PLAYERS := 8
@@ -20,6 +22,24 @@ var players: Dictionary = {}
 var session_scores: Dictionary = {}
 var selected_game_scene := TRIVIA_SCENE_PATH
 var local_player_name := "Player"
+
+@rpc("any_peer", "call_local", "reliable")
+func sync_sketch_round(word: String, duration: float) -> void:
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id != 0 and sender_id != room_leader_id:
+		return
+	var peer_id := sender_id if sender_id != 0 else multiplayer.get_unique_id()
+	print("Network: received sketch round peer_id=%d word='%s' duration=%.1f" % [peer_id, word, duration])
+	sketch_round_synced.emit(word, duration)
+
+@rpc("any_peer", "call_local", "reliable")
+func sync_sketch_prompt_image(word: String, image_bytes: PackedByteArray) -> void:
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id != 0 and sender_id != room_leader_id:
+		return
+	var peer_id := sender_id if sender_id != 0 else multiplayer.get_unique_id()
+	print("Network: received sketch image peer_id=%d word='%s' image_bytes=%d" % [peer_id, word, image_bytes.size()])
+	sketch_image_synced.emit(word, image_bytes)
 
 func _ready() -> void:
 	if not multiplayer.peer_connected.is_connected(_on_peer_connected):

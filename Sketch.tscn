@@ -6,3 +6,7 @@
 layout_mode = 3
 anchors_preset = 0
 script = ExtResource("1_yj0my")
+
+[node name="RevealSafetyTimer" type="Timer" parent="." unique_id=1565363541]
+wait_time = 2.0
+one_shot = true

@@ -157,8 +157,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 	sketch_ready.emit(prompt, img, "Cartoon AI")
 
 func _decode_cloudflare_image(body: PackedByteArray) -> Image:
-	var direct_img := Image.new()
-	if direct_img.load_png_from_buffer(body) == OK or direct_img.load_jpg_from_buffer(body) == OK or direct_img.load_webp_from_buffer(body) == OK:
+	var direct_img := _load_image_from_buffer(body)
+	if direct_img != null:
 		return direct_img
 
 	var json := JSON.new()
@@ -178,10 +178,23 @@ func _decode_cloudflare_image(body: PackedByteArray) -> Image:
 	if raw_bytes.is_empty():
 		return null
 
-	var b64_img := Image.new()
-	if b64_img.load_png_from_buffer(raw_bytes) == OK or b64_img.load_jpg_from_buffer(raw_bytes) == OK or b64_img.load_webp_from_buffer(raw_bytes) == OK:
+	var b64_img := _load_image_from_buffer(raw_bytes)
+	if b64_img != null:
 		return b64_img
 
+	return null
+
+func _load_image_from_buffer(raw_bytes: PackedByteArray) -> Image:
+	# Select the decoder from the file signature to avoid PNG errors for JPEG data.
+	if raw_bytes.size() >= 8 and raw_bytes[0] == 0x89 and raw_bytes[1] == 0x50 and raw_bytes[2] == 0x4E and raw_bytes[3] == 0x47:
+		var png_img := Image.new()
+		return png_img if png_img.load_png_from_buffer(raw_bytes) == OK else null
+	if raw_bytes.size() >= 2 and raw_bytes[0] == 0xFF and raw_bytes[1] == 0xD8:
+		var jpg_img := Image.new()
+		return jpg_img if jpg_img.load_jpg_from_buffer(raw_bytes) == OK else null
+	if raw_bytes.size() >= 12 and raw_bytes[0] == 0x52 and raw_bytes[1] == 0x49 and raw_bytes[2] == 0x46 and raw_bytes[3] == 0x46 and raw_bytes[8] == 0x57 and raw_bytes[9] == 0x45 and raw_bytes[10] == 0x42 and raw_bytes[11] == 0x50:
+		var webp_img := Image.new()
+		return webp_img if webp_img.load_webp_from_buffer(raw_bytes) == OK else null
 	return null
 
 func _emit_word_fallback(prompt: String) -> void:
