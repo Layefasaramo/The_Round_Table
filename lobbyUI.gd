@@ -148,6 +148,10 @@ func _on_ip_text_changed(new_text: String) -> void:
 	_latest_ip_text = new_text
 	BrowserInputScript.log_text_flush("text_changed", new_text)
 
+func _on_ip_text_submitted(submitted_text: String) -> void:
+	_latest_ip_text = submitted_text
+	BrowserInputScript.log_text_flush("text_submitted", submitted_text)
+
 func _on_ip_focus_exited() -> void:
 	var flushed_text := ip_input.text
 	if not flushed_text.strip_edges().is_empty():
@@ -358,6 +362,7 @@ func _build_ui() -> void:
 	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_line_edit(ip_input, "wss://your-app.up.railway.app")
 	ip_input.text_changed.connect(_on_ip_text_changed)
+	ip_input.text_submitted.connect(_on_ip_text_submitted)
 	ip_input.focus_exited.connect(_on_ip_focus_exited)
 	bar_hbox.add_child(ip_input)
 

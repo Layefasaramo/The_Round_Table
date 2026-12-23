@@ -236,7 +236,6 @@ func _build_ui() -> void:
 	prompt_input = LineEdit.new()
 	prompt_input.custom_minimum_size = Vector2(220, 36)
 	_style_line_edit(prompt_input, "Type a word or phrase...")
-	BrowserInputScript.configure_line_edit(prompt_input)
 	prompt_input.text_changed.connect(_on_prompt_text_changed)
 	prompt_input.text_submitted.connect(_on_prompt_text_submitted)
 	prompt_input.focus_exited.connect(_on_prompt_focus_exited)
