@@ -376,6 +376,7 @@ func _style_line_edit(le: LineEdit, placeholder_text: String = "") -> void:
 	le.add_theme_color_override("caret_color", Color("#111111"))
 
 func _on_deal_prompt_pressed() -> void:
+	BrowserInputScript.release_mobile_focus()
 	prompt_input.release_focus()
 	var current_text := prompt_input.text
 	var txt := current_text if not current_text.strip_edges().is_empty() else _latest_prompt_text

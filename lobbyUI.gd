@@ -116,6 +116,7 @@ func _style_line_edit(le: LineEdit, placeholder_txt: String) -> void:
 	le.add_theme_color_override("caret_color", Color("#111111"))
 
 func _read_name_text(source: String) -> String:
+	BrowserInputScript.release_mobile_focus()
 	name_input.release_focus()
 	var current_text := name_input.text
 	var value := current_text if not current_text.strip_edges().is_empty() else _latest_name_text
@@ -123,6 +124,7 @@ func _read_name_text(source: String) -> String:
 	return value.strip_edges()
 
 func _read_ip_text(source: String) -> String:
+	BrowserInputScript.release_mobile_focus()
 	ip_input.release_focus()
 	var current_text := ip_input.text
 	var value := current_text if not current_text.strip_edges().is_empty() else _latest_ip_text
