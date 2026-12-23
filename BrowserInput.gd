@@ -7,6 +7,9 @@ static func configure_line_edit(line_edit: LineEdit) -> void:
 	line_edit.virtual_keyboard_enabled = true
 	line_edit.mouse_filter = Control.MOUSE_FILTER_STOP
 
+static func log_text_flush(source: String, text: String) -> void:
+	print("BrowserInput: source=%s text.length()=%d" % [source, text.length()])
+
 static func copy_to_web(text: String) -> void:
 	if not OS.has_feature("web"):
 		return

@@ -47,6 +47,9 @@ var copy_btn: Button
 
 var name_input: LineEdit
 var ip_input: LineEdit
+var name_set_btn: Button
+var _latest_name_text := ""
+var _latest_ip_text := ""
 
 var selected_game := "trivia"
 var _is_room_leader := false
@@ -111,6 +114,56 @@ func _style_line_edit(le: LineEdit, placeholder_txt: String) -> void:
 	le.add_theme_color_override("font_color", COL_INK)
 	le.add_theme_color_override("font_placeholder_color", COL_MUTED)
 	le.add_theme_color_override("caret_color", Color("#111111"))
+
+func _read_name_text(source: String) -> String:
+	name_input.release_focus()
+	var current_text := name_input.text
+	var value := current_text if not current_text.strip_edges().is_empty() else _latest_name_text
+	BrowserInputScript.log_text_flush(source, value)
+	return value.strip_edges()
+
+func _read_ip_text(source: String) -> String:
+	ip_input.release_focus()
+	var current_text := ip_input.text
+	var value := current_text if not current_text.strip_edges().is_empty() else _latest_ip_text
+	BrowserInputScript.log_text_flush(source, value)
+	return value.strip_edges()
+
+func _on_name_text_changed(new_text: String) -> void:
+	_latest_name_text = new_text
+	BrowserInputScript.log_text_flush("text_changed", new_text)
+
+func _on_name_text_submitted(submitted_text: String) -> void:
+	_latest_name_text = submitted_text
+	BrowserInputScript.log_text_flush("text_submitted", submitted_text)
+	_on_name_set_pressed()
+
+func _on_name_focus_exited() -> void:
+	var flushed_text := name_input.text
+	if not flushed_text.strip_edges().is_empty():
+		_latest_name_text = flushed_text
+	BrowserInputScript.log_text_flush("blur", flushed_text if not flushed_text.is_empty() else _latest_name_text)
+
+func _on_ip_text_changed(new_text: String) -> void:
+	_latest_ip_text = new_text
+	BrowserInputScript.log_text_flush("text_changed", new_text)
+
+func _on_ip_focus_exited() -> void:
+	var flushed_text := ip_input.text
+	if not flushed_text.strip_edges().is_empty():
+		_latest_ip_text = flushed_text
+	BrowserInputScript.log_text_flush("blur", flushed_text if not flushed_text.is_empty() else _latest_ip_text)
+
+func _on_name_set_pressed() -> void:
+	var value := _read_name_text("button")
+	if not value.is_empty():
+		Network.local_player_name = value
+
+func _on_host_button_pressed() -> void:
+	host_requested.emit(_read_name_text("button"))
+
+func _on_join_button_pressed() -> void:
+	join_requested.emit(_read_name_text("button"), _read_ip_text("button"))
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
@@ -295,13 +348,24 @@ func _build_ui() -> void:
 	name_input = LineEdit.new()
 	name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_line_edit(name_input, "Your name")
+	name_input.text_changed.connect(_on_name_text_changed)
+	name_input.text_submitted.connect(_on_name_text_submitted)
+	name_input.focus_exited.connect(_on_name_focus_exited)
 	bar_hbox.add_child(name_input)
 
 	ip_input = LineEdit.new()
 	ip_input.text = "wss://the-round-table-obr1.onrender.com"
 	ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_line_edit(ip_input, "wss://your-app.up.railway.app")
+	ip_input.text_changed.connect(_on_ip_text_changed)
+	ip_input.focus_exited.connect(_on_ip_focus_exited)
 	bar_hbox.add_child(ip_input)
+
+	name_set_btn = Button.new()
+	name_set_btn.text = "Set Name"
+	name_set_btn.custom_minimum_size = Vector2(86, 32)
+	name_set_btn.pressed.connect(_on_name_set_pressed)
+	bar_hbox.add_child(name_set_btn)
 
 	host_btn = Button.new()
 	host_btn.text = "Host Table"
@@ -309,7 +373,7 @@ func _build_ui() -> void:
 	host_btn.add_theme_stylebox_override("normal", _make_box(COL_GOLD, 10, COL_WOOD_DARK, 2, 10, 3))
 	host_btn.add_theme_stylebox_override("hover", _make_box(COL_GOLD.lightened(0.12), 10, COL_WOOD_DARK, 2, 10, 3))
 	host_btn.add_theme_color_override("font_color", COL_INK)
-	host_btn.pressed.connect(func(): host_requested.emit(name_input.text.strip_edges()))
+	host_btn.pressed.connect(_on_host_button_pressed)
 	bar_hbox.add_child(host_btn)
 	host_btn.visible = false
 	host_btn.disabled = true
@@ -320,7 +384,7 @@ func _build_ui() -> void:
 	join_seat_btn.add_theme_stylebox_override("normal", _make_box(COL_TEAL, 10, COL_WOOD_DARK, 2, 10, 3))
 	join_seat_btn.add_theme_stylebox_override("hover", _make_box(COL_TEAL.lightened(0.12), 10, COL_WOOD_DARK, 2, 10, 3))
 	join_seat_btn.add_theme_color_override("font_color", Color.WHITE)
-	join_seat_btn.pressed.connect(func(): join_requested.emit(name_input.text.strip_edges(), ip_input.text.strip_edges()))
+	join_seat_btn.pressed.connect(_on_join_button_pressed)
 	bar_hbox.add_child(join_seat_btn)
 
 	status_label = Label.new()
