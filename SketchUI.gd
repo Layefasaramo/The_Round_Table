@@ -41,6 +41,7 @@ var draw_surface: _SketchCanvasControl
 
 var host_controls_row: HBoxContainer
 var prompt_input: LineEdit
+var _latest_prompt_text := ""
 var duration_spin: SpinBox
 var deal_prompt_btn: Button
 var reveal_btn: Button
@@ -227,12 +228,16 @@ func _build_ui() -> void:
 	host_controls_row = HBoxContainer.new()
 	host_controls_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	host_controls_row.add_theme_constant_override("separation", 8)
+	host_controls_row.mouse_filter = Control.MOUSE_FILTER_PASS
 	_set_rect_anchors(host_controls_row, 0.14, 0.74, 0.86, 0.82)
 	add_child(host_controls_row)
 
 	prompt_input = LineEdit.new()
 	prompt_input.custom_minimum_size = Vector2(220, 36)
 	_style_line_edit(prompt_input, "Type a word or phrase...")
+	BrowserInputScript.configure_line_edit(prompt_input)
+	prompt_input.text_changed.connect(_on_prompt_text_changed)
+	prompt_input.text_submitted.connect(_on_prompt_text_submitted)
 	host_controls_row.add_child(prompt_input)
 
 	duration_spin = SpinBox.new()
@@ -366,9 +371,21 @@ func _style_line_edit(le: LineEdit, placeholder_text: String = "") -> void:
 	le.add_theme_color_override("caret_color", Color("#111111"))
 
 func _on_deal_prompt_pressed() -> void:
-	var txt := prompt_input.text.strip_edges()
+	var txt := _latest_prompt_text if not _latest_prompt_text.is_empty() else prompt_input.text
+	txt = txt.strip_edges()
 	var dur := int(duration_spin.value)
 	deal_prompt_requested.emit(txt, dur)
+
+func _on_prompt_text_changed(new_text: String) -> void:
+	_latest_prompt_text = new_text
+	print("SketchUI: prompt text_changed text='%s'" % new_text)
+
+func _on_prompt_text_submitted(submitted_text: String) -> void:
+	_latest_prompt_text = submitted_text
+	if prompt_input.text != submitted_text:
+		prompt_input.text = submitted_text
+	print("SketchUI: prompt text_submitted text='%s'" % submitted_text)
+	_on_deal_prompt_pressed()
 
 func configure_for_host(is_host: bool) -> void:
 	host_controls_row.visible = is_host

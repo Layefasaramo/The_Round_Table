@@ -2,7 +2,10 @@ extends RefCounted
 class_name BrowserInput
 
 static func configure_line_edit(line_edit: LineEdit) -> void:
+	line_edit.editable = true
+	line_edit.focus_mode = Control.FOCUS_ALL
 	line_edit.virtual_keyboard_enabled = true
+	line_edit.mouse_filter = Control.MOUSE_FILTER_STOP
 
 static func copy_to_web(text: String) -> void:
 	if not OS.has_feature("web"):
