@@ -472,8 +472,8 @@ func update_scoreboard(players: Dictionary) -> void:
 	var idx := 0
 	for pid in players:
 		var p: Dictionary = players[pid]
-		var pname := str(p.get("name", "Player"))
-		var pscore := int(p.get("score", 0))
+		var pname: String = str(p.get("name", "Player"))
+		var pscore: int = int(p.get("score", 0))
 		var card := _make_player_badge(pname, pscore, idx == 0)
 		if idx % 2 == 0:
 			left_scores_vbox.add_child(card)

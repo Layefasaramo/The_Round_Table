@@ -75,7 +75,7 @@ func _ready() -> void:
 @rpc("any_peer", "reliable")
 func client_scene_ready() -> void:
 	if Network.is_room_leader() and _round_active and multiplayer.get_remote_sender_id() > 1:
-		var peer_id := multiplayer.get_remote_sender_id()
+		var peer_id: int = multiplayer.get_remote_sender_id()
 		Network.sync_sketch_round.rpc_id(peer_id, _current_prompt, _time_left)
 
 func _process(delta: float) -> void:
@@ -105,7 +105,7 @@ func _on_deal_prompt_requested(prompt_text: String, duration_sec: int) -> void:
 
 @rpc("any_peer", "reliable")
 func request_deal_prompt(prompt_text: String, duration: float) -> void:
-	var sender_id := multiplayer.get_remote_sender_id()
+	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id == Network.room_leader_id or sender_id == 0:
 		Network.sync_sketch_round.rpc(prompt_text, duration)
 
@@ -192,7 +192,7 @@ func request_submissions() -> void:
 func submit_drawing(png_buf: PackedByteArray) -> void:
 	if not Network.is_active_host():
 		return
-	var sender_id := multiplayer.get_remote_sender_id()
+	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id == 0:
 		sender_id = 1
 	if _reveal_opened:
@@ -203,7 +203,7 @@ func submit_drawing(png_buf: PackedByteArray) -> void:
 
 func _receive_submission(peer_id: int, png_buf: PackedByteArray) -> void:
 	var p_entry: Dictionary = Network.players.get(peer_id, Network.players.get(str(peer_id), { "name": "Player %d" % peer_id, "score": 0 }))
-	var p_name := str(p_entry.get("name", "Player %d" % peer_id))
+	var p_name: String = str(p_entry.get("name", "Player %d" % peer_id))
 
 	var player_img := Image.new()
 	var sim_pct := 0
@@ -292,7 +292,7 @@ func _on_vote_cast(target_peer_id: int) -> void:
 func cast_vote_rpc(target_peer_id: int) -> void:
 	if not Network.is_active_host():
 		return
-	var voter_id := multiplayer.get_remote_sender_id()
+	var voter_id: int = multiplayer.get_remote_sender_id()
 	if voter_id == 0:
 		voter_id = 1
 	_apply_vote(voter_id, target_peer_id)

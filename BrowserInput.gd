@@ -3,10 +3,12 @@ class_name BrowserInput
 
 static var _web_bridge_initialized := false
 static var _web_callback
-static var _web_window
+static var _web_window: JavaScriptObject
 static var _active_line_edit: WeakRef
 static var _debug_label: Label
 static var _dom_focus_owned := false
+static var _native_prompt_open := false
+static var _native_prompt_cooldown_until_ms: int = 0
 
 static func configure_line_edit(line_edit: LineEdit) -> void:
 	line_edit.editable = true
@@ -14,17 +16,37 @@ static func configure_line_edit(line_edit: LineEdit) -> void:
 	line_edit.virtual_keyboard_enabled = true
 	line_edit.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _is_mobile_web():
-		_initialize_web_bridge()
 		if not line_edit.has_meta("browser_input_bridge_connected"):
 			line_edit.focus_entered.connect(_on_line_edit_focus_entered.bind(line_edit))
 			line_edit.focus_exited.connect(_on_line_edit_focus_exited.bind(line_edit))
 			line_edit.set_meta("browser_input_bridge_connected", true)
 
 static func _is_mobile_web() -> bool:
-	if not OS.has_feature("web"):
-		return false
-	var js := """(()=>('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent))()"""
-	return bool(JavaScriptBridge.eval(js))
+	return OS.has_feature("web_android") or OS.has_feature("web_ios")
+
+static func _open_native_mobile_prompt(line_edit: LineEdit) -> void:
+	var now_ms: int = Time.get_ticks_msec()
+	if _native_prompt_open or now_ms < _native_prompt_cooldown_until_ms:
+		return
+	_native_prompt_open = true
+	var prompt_title: String = "Enter text"
+	if line_edit.placeholder_text.strip_edges() != "":
+		prompt_title = line_edit.placeholder_text
+	var encoded_title: String = JSON.stringify(prompt_title)
+	var encoded_value: String = JSON.stringify(line_edit.text)
+	var result: Variant = JavaScriptBridge.eval("window.prompt(%s, %s)" % [encoded_title, encoded_value], true)
+	if result == null:
+		_native_prompt_open = false
+		_native_prompt_cooldown_until_ms = Time.get_ticks_msec() + 500
+		return
+	var value: String = str(result)
+	if line_edit.text != value:
+		line_edit.text = value
+	log_text_flush("native_prompt", value)
+	line_edit.release_focus()
+	line_edit.text_submitted.emit(value)
+	_native_prompt_open = false
+	_native_prompt_cooldown_until_ms = Time.get_ticks_msec() + 500
 
 static func _initialize_web_bridge() -> void:
 	if _web_bridge_initialized:
@@ -32,7 +54,7 @@ static func _initialize_web_bridge() -> void:
 	_web_callback = JavaScriptBridge.create_callback(_on_web_input_event)
 	_web_window = JavaScriptBridge.get_interface("window")
 	_web_window.__roundTableGodotInputCallback = _web_callback
-	var js := """
+	var js: String = """
 	(()=>{
 		const report = (source, value='') => {
 			const message = value.length === undefined ? source : `${source}(${value.length})`;
@@ -78,12 +100,18 @@ static func _initialize_web_bridge() -> void:
 			input.style.height = '1px';
 			form.appendChild(input);
 			document.body.appendChild(form);
-			const send = (source) => { report(source === 'input' ? 'dom_input' : source === 'compositionend' ? 'dom_compositionend' : source === 'submit' ? 'dom_submit' : source, input.value); window.__roundTableGodotInputCallback([source, input.value]); };
+		const send = (source) => { report(source === 'input' ? 'dom_input' : source === 'compositionend' ? 'dom_compositionend' : source === 'submit' ? 'dom_submit' : source, input.value); if (source === 'submit') console.log('[RoundTable mobile input] input_value_len=' + input.value.length); window.__roundTableGodotInputCallback([source, input.value]); };
 			input.addEventListener('focus', () => send('dom_focus'));
 			input.addEventListener('input', () => send('input'));
 			input.addEventListener('compositionend', () => send('compositionend'));
 			input.addEventListener('change', () => send('change'));
-			input.addEventListener('blur', () => send('blur'));
+			input.addEventListener('blur', () => {
+				if (window.__roundTableKeepFocus) {
+					setTimeout(() => { if (window.__roundTableKeepFocus) input.focus(); }, 0);
+					return;
+				}
+				send('blur');
+			});
 			input.addEventListener('keydown', (event) => {
 				if (event.key === 'Enter') {
 					event.preventDefault();
@@ -97,6 +125,7 @@ static func _initialize_web_bridge() -> void:
 				input.blur();
 			});
 		}
+		window.__roundTableKeepFocus = false;
 		report('bridge_attached');
 	})();
 	"""
@@ -106,35 +135,17 @@ static func _initialize_web_bridge() -> void:
 static func _on_line_edit_focus_entered(line_edit: LineEdit) -> void:
 	if not _is_mobile_web():
 		return
-	var current := _active_line_edit.get_ref() if _active_line_edit != null else null
-	if current == line_edit:
-		return
-	_flush_active_line_edit("focus_switch")
-	_active_line_edit = weakref(line_edit)
-	_dom_focus_owned = true
-	_ensure_debug_label(line_edit)
-	var encoded_text := JSON.stringify(line_edit.text)
-	var rect := line_edit.get_global_rect()
-	var viewport_size := line_edit.get_viewport_rect().size
-	var encoded_rect := JSON.stringify([rect.position.x, rect.position.y, rect.size.x, rect.size.y, viewport_size.x, viewport_size.y])
-	JavaScriptBridge.eval("""(()=>{const el=document.getElementById('round-table-mobile-input'); const canvas=document.querySelector('canvas'); const p=%s; if(el){const c=canvas ? canvas.getBoundingClientRect() : {left:0,top:0,width:p[4],height:p[5]}; el.value=%s; el.style.left=(c.left+p[0]*c.width/p[4])+'px'; el.style.top=(c.top+p[1]*c.height/p[5])+'px'; el.style.width=(p[2]*c.width/p[4])+'px'; el.style.height=(p[3]*c.height/p[5])+'px'; el.focus(); el.setSelectionRange(el.value.length,el.value.length);}})()""" % [encoded_rect, encoded_text])
+	_open_native_mobile_prompt(line_edit)
 
 static func _on_line_edit_focus_exited(line_edit: LineEdit) -> void:
 	if not _is_mobile_web():
 		return
-	if _dom_focus_owned:
-		return
-	var current := _active_line_edit.get_ref() if _active_line_edit != null else null
-	if current == line_edit:
-		_flush_active_line_edit("blur")
-		JavaScriptBridge.eval("""(()=>{const el=document.getElementById('round-table-mobile-input'); if(el){el.blur();}})()""")
-		_active_line_edit = null
 
 static func release_mobile_focus() -> void:
 	if not _is_mobile_web():
 		return
 	_flush_active_line_edit("blur")
-	JavaScriptBridge.eval("""(()=>{const el=document.getElementById('round-table-mobile-input'); if(el){el.blur();}})()""")
+	JavaScriptBridge.eval("""(()=>{window.__roundTableKeepFocus=false; const el=document.getElementById('round-table-mobile-input'); if(el){el.blur();}})()""")
 	_dom_focus_owned = false
 	_active_line_edit = null
 
@@ -146,11 +157,11 @@ static func _flush_active_line_edit(source: String) -> void:
 static func _on_web_input_event(args: Array) -> void:
 	if args.size() < 2 or _active_line_edit == null:
 		return
-	var line_edit := _active_line_edit.get_ref()
+	var line_edit: LineEdit = _active_line_edit.get_ref() as LineEdit
 	if line_edit == null or not is_instance_valid(line_edit):
 		return
-	var source := str(args[0])
-	var text := str(args[1])
+	var source: String = str(args[0])
+	var text: String = str(args[1])
 	if line_edit.text != text:
 		line_edit.text = text
 	log_text_flush(source, text)
@@ -158,12 +169,13 @@ static func _on_web_input_event(args: Array) -> void:
 	if source == "blur":
 		_dom_focus_owned = false
 	if source == "submit":
+		print("BrowserInput: input_value_len=%d" % text.length())
 		line_edit.text_submitted.emit(text)
 
 static func _ensure_debug_label(line_edit: LineEdit) -> void:
 	if _debug_label != null and is_instance_valid(_debug_label):
 		return
-	var tree := line_edit.get_tree()
+	var tree: SceneTree = line_edit.get_tree()
 	if tree == null:
 		return
 	_debug_label = Label.new()
@@ -183,6 +195,6 @@ static func log_text_flush(source: String, text: String) -> void:
 static func copy_to_web(text: String) -> void:
 	if not OS.has_feature("web"):
 		return
-	var encoded := JSON.stringify(text)
-	var js := "(()=>{const t=%s;try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t);return}}catch(e){}const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.focus();a.select();try{document.execCommand('copy')}finally{document.body.removeChild(a)}})()" % encoded
+	var encoded: String = JSON.stringify(text)
+	var js: String = "(()=>{const t=%s;try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t);return}}catch(e){}const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.focus();a.select();try{document.execCommand('copy')}finally{document.body.removeChild(a)}})()" % encoded
 	JavaScriptBridge.eval(js)

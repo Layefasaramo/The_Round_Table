@@ -25,19 +25,19 @@ var local_player_name := "Player"
 
 @rpc("any_peer", "call_local", "reliable")
 func sync_sketch_round(word: String, duration: float) -> void:
-	var sender_id := multiplayer.get_remote_sender_id()
+	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id != 0 and sender_id != room_leader_id:
 		return
-	var peer_id := sender_id if sender_id != 0 else multiplayer.get_unique_id()
+	var peer_id: int = sender_id if sender_id != 0 else multiplayer.get_unique_id()
 	print("Network: received sketch round peer_id=%d word='%s' duration=%.1f" % [peer_id, word, duration])
 	sketch_round_synced.emit(word, duration)
 
 @rpc("any_peer", "call_local", "reliable")
 func sync_sketch_prompt_image(word: String, image_bytes: PackedByteArray) -> void:
-	var sender_id := multiplayer.get_remote_sender_id()
+	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id != 0 and sender_id != room_leader_id:
 		return
-	var peer_id := sender_id if sender_id != 0 else multiplayer.get_unique_id()
+	var peer_id: int = sender_id if sender_id != 0 else multiplayer.get_unique_id()
 	print("Network: received sketch image peer_id=%d word='%s' image_bytes=%d" % [peer_id, word, image_bytes.size()])
 	sketch_image_synced.emit(word, image_bytes)
 
@@ -134,7 +134,7 @@ func _saved_player_entry(player_name: String) -> Dictionary:
 
 func normalize_player_entry(entry: Dictionary, fallback_name: String = "Player") -> Dictionary:
 	var out := entry.duplicate(true)
-	var clean_name := str(out.get("name", fallback_name)).strip_edges()
+	var clean_name: String = str(out.get("name", fallback_name)).strip_edges()
 	if clean_name.is_empty():
 		clean_name = fallback_name
 	out["name"] = clean_name.left(24)
@@ -190,7 +190,7 @@ func _rpc_load_minigame(scene_path: String) -> void:
 func _request_minigame_ready(scene_path: String) -> void:
 	if not is_active_host() or scene_path != selected_game_scene:
 		return
-	var sender_id := multiplayer.get_remote_sender_id()
+	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id > 1 and get_tree().current_scene != null and get_tree().current_scene.has_method("client_scene_ready"):
 		get_tree().current_scene.client_scene_ready.rpc_id(sender_id)
 
@@ -227,7 +227,7 @@ func _on_peer_disconnected(id: int) -> void:
 func register_player_rpc(p_name: String) -> void:
 	if not is_active_host():
 		return
-	var sender_id := multiplayer.get_remote_sender_id()
+	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1:
 		return
 	if not players.has(sender_id) and players.size() >= MAX_PLAYERS:

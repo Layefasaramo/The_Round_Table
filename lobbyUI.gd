@@ -163,6 +163,9 @@ func _on_ip_focus_exited() -> void:
 func _on_name_set_pressed() -> void:
 	var value := _read_name_text("button")
 	if not value.is_empty():
+		_latest_name_text = value
+		if name_input.text != value:
+			name_input.text = value
 		Network.local_player_name = value
 
 func _on_host_button_pressed() -> void:
@@ -510,7 +513,7 @@ func update_players(players: Dictionary, host_id: int = 1) -> void:
 		var p: Dictionary = p_var
 		var pid := int(id)
 		var is_host := pid == host_id
-		var p_name := str(p.get("name", "Player")).strip_edges()
+		var p_name: String = str(p.get("name", "Player")).strip_edges()
 		var initial := p_name.left(1).to_upper() if not p_name.is_empty() else "P"
 		initials.append(initial)
 		var col: Color = palette[idx % palette.size()]
